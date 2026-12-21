@@ -101,6 +101,8 @@ export default function Discovery() {
         setError(`Discovery limit reached (${DISCOVERY_LIMIT_PER_HOUR} searches per hour on the free public data source). Try again later.`);
         return;
       }
+      // Every candidate comes from a real OpenStreetMap record. There is no
+      // unverified or invented result path in this page.
       const data = await discoverPublicLeads({
         city: city.trim(),
         country: country.trim(),
