@@ -1,0 +1,66 @@
+# NEXORA SALES AI
+
+AI-assisted customer acquisition and sales management for small businesses and independent service providers.
+
+NEXORA SALES AI is a separate application from NEXORA CONNECT. It does not touch the NEXORA CONNECT code, database or edge functions.
+
+## What is included
+
+- Email/password authentication, password reset, profile and account settings (Supabase Auth)
+- Dashboard with real counts from the database
+- Lead Discovery from public OpenStreetMap data (Nominatim / Photon + Overpass, no API key)
+- Lead CRM: add, edit, delete with confirmation, search, filters, sort, CSV import/export, duplicate prevention
+- Transparent 0–100 lead score with visible factors
+- AI service layer in a Supabase Edge Function: analysis, offers, messages, reply suggestions, follow-ups
+  - OpenRouter free models only, server-side key, automatic model fallback, timeout, rate limit, usage log
+  - Clear rule-based draft templates (labelled) when no AI key is configured or AI is unavailable
+- Offer generator (user-entered price only, editable, saved)
+- Message writer for email, WhatsApp, Instagram and Facebook in English, French and Arabic
+- Approval Center: approve, reject, edit, save as draft; no message can be sent without approval (enforced in the database)
+- Manual sending workflow: copy, open channel, confirm "mark as manually sent"
+- Follow-up Manager with due notifications; database blocks follow-ups after a reply, opt-out or closed lead
+- Customer response tracking with AI suggested replies (never sent automatically)
+- In-app notifications, analytics with date filters, campaigns and services management
+- Default campaign: Digital restaurant menus with QR codes (editable)
+
+## Repository layout
+
+- `src/` — React + TypeScript application
+- `supabase/migrations/` — versioned SQL migrations (schema, RLS, triggers, RPCs)
+- `supabase/functions/nexora-ai/` — AI and discovery edge function (Deno)
+- `tests/` — Vitest unit tests and a live backend integration test script
+- `.github/workflows/deploy.yml` — lint, type check, tests, build and GitHub Pages deploy
+
+## External configuration still required
+
+1. **AI provider (OpenRouter, free models):** add `OPENROUTER_API_KEY` in Supabase Dashboard → Project Settings → Edge Functions → Secrets. Optionally set `OPENROUTER_MODELS` (comma-separated free model IDs) and rate limits `AI_RATE_LIMIT_PER_MIN`, `AI_DAILY_LIMIT`, `DISCOVERY_RATE_LIMIT_PER_HOUR`. Without this key the app works with clearly labelled rule-based templates and discovery still works.
+2. **Message sending:** no email/WhatsApp/Instagram/Facebook sending provider is connected. Approve a message, copy it, open the channel, send it yourself, then click "Mark as manually sent".
+3. **Supabase Auth redirect URLs:** add the deployed site URL (and `.../reset-password`) to Authentication → URL Configuration so password reset emails redirect correctly.
+4. **Supabase email service:** the free built-in email service is heavily rate-limited (a few emails per hour). For reliable confirmation and reset emails, attach your own free SMTP provider in Supabase Auth settings. Alternatively, confirm users manually in the Supabase dashboard.
+
+## Local development
+
+```bash
+npm install
+cp .env.example .env.local   # fill in VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
+npm run dev
+```
+
+## Checks
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+Backend integration tests (create and remove two temporary users):
+
+```bash
+SUPABASE_URL=... SUPABASE_ANON_KEY=... SUPABASE_SERVICE_ROLE_KEY=... node tests/integration/backend.test.mjs
+```
+
+## Deployment
+
+Push to `main`. GitHub Actions runs lint, type check, unit tests and build, then deploys `dist/` to GitHub Pages using the repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
