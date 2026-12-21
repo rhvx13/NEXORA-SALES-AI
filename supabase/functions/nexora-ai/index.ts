@@ -534,29 +534,72 @@ interface GeoResult {
   address?: Record<string, string>;
 }
 
+async function geocodeWithNominatim(q: string): Promise<GeoResult | null> {
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?${new URLSearchParams({
+      q,
+      format: 'json',
+      limit: '1',
+      addressdetails: '1',
+    }).toString()}`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'NexoraSalesAI/1.0 (public-data lead discovery)',
+        'Accept-Language': 'en',
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as GeoResult[];
+    if (Array.isArray(data) && data.length > 0 && data[0].boundingbox?.length === 4) return data[0];
+  } catch {
+    // fall through to the next geocoder
+  }
+  return null;
+}
+
+// Photon (Komoot) is a free OpenStreetMap geocoder used as a fallback when Nominatim
+// is rate-limited or blocked from the server region.
+async function geocodeWithPhoton(q: string): Promise<GeoResult | null> {
+  try {
+    const url = `https://photon.komoot.io/api/?${new URLSearchParams({ q, limit: '1', lang: 'en' }).toString()}`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'NexoraSalesAI/1.0 (public-data lead discovery)' },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      features?: { properties?: Record<string, unknown>; geometry?: { coordinates?: number[] } }[];
+    };
+    const props = data.features?.[0]?.properties;
+    const extent = props?.extent as unknown;
+    if (!props || !Array.isArray(extent) || extent.length !== 4) return null;
+    const west = Number(extent[0]);
+    const north = Number(extent[1]);
+    const east = Number(extent[2]);
+    const south = Number(extent[3]);
+    if (![west, north, east, south].every((n) => Number.isFinite(n))) return null;
+    const name = cleanText(props.name, 120);
+    const city = cleanText(props.city ?? props.town ?? props.village ?? props.name, 120);
+    const state = cleanText(props.state, 120);
+    const country = cleanText(props.country, 120);
+    return {
+      display_name: [name, city, state, country].filter(Boolean).join(', '),
+      boundingbox: [String(south), String(north), String(west), String(east)],
+      address: { city, country },
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function geocode(city: string, country: string): Promise<GeoResult | null> {
   const queries = [country ? `${city}, ${country}` : city, city];
   for (const q of queries) {
-    try {
-      const url = `https://nominatim.openstreetmap.org/search?${new URLSearchParams({
-        q,
-        format: 'json',
-        limit: '1',
-        addressdetails: '1',
-      }).toString()}`;
-      const res = await fetch(url, {
-        headers: {
-          'User-Agent': 'NexoraSalesAI/1.0 (public-data lead discovery)',
-          'Accept-Language': 'en',
-        },
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!res.ok) continue;
-      const data = (await res.json()) as GeoResult[];
-      if (Array.isArray(data) && data.length > 0 && data[0].boundingbox?.length === 4) return data[0];
-    } catch {
-      // try next query
-    }
+    const nominatim = await geocodeWithNominatim(q);
+    if (nominatim) return nominatim;
+    const photon = await geocodeWithPhoton(q);
+    if (photon) return photon;
   }
   return null;
 }
@@ -605,7 +648,7 @@ async function discoverLeads(payload: Record<string, unknown>) {
   const geo = await geocode(city, country);
   if (!geo?.boundingbox) {
     return {
-      error: `Could not find "${city}${country ? `, ${country}` : ''}" in public map data. Check the spelling or try a larger city.`,
+      error: `Could not locate "${city}${country ? `, ${country}` : ''}" with the free public geocoding services. Check the spelling or try a larger city.`,
       code: 'GEOCODE_FAILED',
       httpStatus: 404,
     };
