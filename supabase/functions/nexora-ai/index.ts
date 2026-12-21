@@ -534,6 +534,15 @@ interface GeoResult {
   address?: Record<string, string>;
 }
 
+// Explicit AbortController timeout: works in every edge runtime version.
+function timeoutSignal(ms: number): AbortSignal {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
+
+const geoDiagnostics: string[] = [];
+
 async function geocodeWithNominatim(q: string): Promise<GeoResult | null> {
   try {
     const url = `https://nominatim.openstreetmap.org/search?${new URLSearchParams({
@@ -547,13 +556,17 @@ async function geocodeWithNominatim(q: string): Promise<GeoResult | null> {
         'User-Agent': 'NexoraSalesAI/1.0 (public-data lead discovery)',
         'Accept-Language': 'en',
       },
-      signal: AbortSignal.timeout(12000),
+      signal: timeoutSignal(12000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      geoDiagnostics.push(`nominatim HTTP ${res.status}`);
+      return null;
+    }
     const data = (await res.json()) as GeoResult[];
     if (Array.isArray(data) && data.length > 0 && data[0].boundingbox?.length === 4) return data[0];
-  } catch {
-    // fall through to the next geocoder
+    geoDiagnostics.push('nominatim returned no bounding box');
+  } catch (err) {
+    geoDiagnostics.push(`nominatim error: ${err instanceof Error ? err.name : 'unknown'}`);
   }
   return null;
 }
@@ -565,9 +578,12 @@ async function geocodeWithPhoton(q: string): Promise<GeoResult | null> {
     const url = `https://photon.komoot.io/api/?${new URLSearchParams({ q, limit: '1', lang: 'en' }).toString()}`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'NexoraSalesAI/1.0 (public-data lead discovery)' },
-      signal: AbortSignal.timeout(12000),
+      signal: timeoutSignal(12000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      geoDiagnostics.push(`photon HTTP ${res.status}`);
+      return null;
+    }
     const data = (await res.json()) as {
       features?: { properties?: Record<string, unknown>; geometry?: { coordinates?: number[] } }[];
     };
@@ -588,12 +604,14 @@ async function geocodeWithPhoton(q: string): Promise<GeoResult | null> {
       boundingbox: [String(south), String(north), String(west), String(east)],
       address: { city, country },
     };
-  } catch {
+  } catch (err) {
+    geoDiagnostics.push(`photon error: ${err instanceof Error ? err.name : 'unknown'}`);
     return null;
   }
 }
 
 async function geocode(city: string, country: string): Promise<GeoResult | null> {
+  geoDiagnostics.length = 0;
   const queries = [country ? `${city}, ${country}` : city, city];
   for (const q of queries) {
     const nominatim = await geocodeWithNominatim(q);
@@ -624,7 +642,7 @@ async function fetchOverpass(query: string): Promise<OsmElement[] | null> {
           'User-Agent': 'NexoraSalesAI/1.0 (public-data lead discovery)',
         },
         body: `data=${encodeURIComponent(query)}`,
-        signal: AbortSignal.timeout(30000),
+        signal: timeoutSignal(30000),
       });
       if (!res.ok) continue;
       const data = (await res.json()) as { elements?: OsmElement[] };
@@ -651,6 +669,7 @@ async function discoverLeads(payload: Record<string, unknown>) {
       error: `Could not locate "${city}${country ? `, ${country}` : ''}" with the free public geocoding services. Check the spelling or try a larger city.`,
       code: 'GEOCODE_FAILED',
       httpStatus: 404,
+      detail: geoDiagnostics.slice(0, 4).join(' | '),
     };
   }
   const [south, north, west, east] = geo.boundingbox;
@@ -826,7 +845,7 @@ Deno.serve(async (req: Request) => {
         latency_ms: latency,
         error: result.code ?? 'error',
       });
-      return json(result.httpStatus ?? 500, { error: result.error, code: result.code ?? 'DISCOVERY_ERROR' });
+      return json(result.httpStatus ?? 500, { error: result.error, code: result.code ?? 'DISCOVERY_ERROR', detail: (result as { detail?: string }).detail ?? '' });
     }
     await logUsage(token, {
       workspace_id: workspaceId,
