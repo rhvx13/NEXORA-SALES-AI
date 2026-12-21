@@ -384,18 +384,45 @@ try {
     );
   }
 
-  const discover = await http(fnUrl, {
-    method: 'POST',
-    headers: { apikey: ANON, Authorization: `Bearer ${userA.token}` },
-    body: { action: 'discover_leads', workspace_id: wsA, city: 'Lyon', country: 'France', category: 'cafe', keywords: '' },
-  });
-  check('discovery: OpenStreetMap search returns success', discover.status === 200 && Array.isArray(discover.data?.leads), `${discover.status} ${discover.text.slice(0, 200)}`);
-  if (discover.status === 200) {
-    const found = discover.data.leads;
-    console.log(`Discovery returned ${found.length} candidates in ${discover.data.geocoded} (checked ${discover.data.total_found} public records)`);
-    check('discovery: returns real prospects with source URLs', found.length > 0 && found.every((l) => l.business_name && /^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/\d+$/.test(l.source_url)));
-    check('discovery: marks records verified and omits invented empty contacts', found.every((l) => l.verification_status === 'verified' && (l.email === null || typeof l.email === 'string') && (l.website === null || /^https?:\/\//.test(l.website))));
-    if (found[0]) console.log('Sample candidate:', JSON.stringify({ name: found[0].business_name, city: found[0].city, website: found[0].website, phone: found[0].phone, source: found[0].source_url }));
+  // Discovery runs in the user's browser (the Supabase edge runtime IP is blocked by
+  // public geocoders). Verify the public CORS data sources work for Lyon.
+  try {
+    const geoRes = await fetch('https://photon.komoot.io/api/?q=Lyon%2C%20France&limit=1&lang=en');
+    const geoJson = await geoRes.json();
+    const extent = geoJson?.features?.[0]?.properties?.extent;
+    check('discovery source: public geocoder returns a bounding box for Lyon', geoRes.status === 200 && Array.isArray(extent) && extent.length === 4, `HTTP ${geoRes.status}`);
+    if (Array.isArray(extent) && extent.length === 4) {
+      const [west, north, east, south] = extent;
+      const query = `[out:json][timeout:25];(nwr["amenity"="cafe"](${south},${west},${north},${east}););out center tags 80;`;
+      let elements = null;
+      for (const mirror of ['https://overpass.openstreetmap.fr/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter']) {
+        try {
+          const res = await fetch(mirror, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+            body: `data=${encodeURIComponent(query)}`,
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (Array.isArray(json.elements)) {
+              elements = json.elements;
+              break;
+            }
+          }
+        } catch {
+          // try the next mirror
+        }
+      }
+      check('discovery source: public Overpass returns real Lyon cafe records', Array.isArray(elements) && elements.length > 0, elements ? `${elements.length} elements` : 'no elements');
+      if (Array.isArray(elements)) {
+        const named = elements.filter((e) => e.tags?.name);
+        console.log(`Discovery source returned ${elements.length} Lyon cafe records (${named.length} named)`);
+        check('discovery source: records have names and OpenStreetMap ids', named.length > 0 && named.every((e) => e.type && e.id), `${named.length} named`);
+        if (named[0]) console.log('Sample public map record:', JSON.stringify({ name: named[0].tags.name, source: `https://www.openstreetmap.org/${named[0].type}/${named[0].id}` }));
+      }
+    }
+  } catch (err) {
+    check('discovery source: public map sources reachable', false, String(err?.message ?? err));
   }
 
   // Rate limit for discovery (12 per hour per user)

@@ -8,7 +8,7 @@ NEXORA SALES AI is a separate application from NEXORA CONNECT. It does not touch
 
 - Email/password authentication, password reset, profile and account settings (Supabase Auth)
 - Dashboard with real counts from the database
-- Lead Discovery from public OpenStreetMap data (Nominatim / Photon + Overpass, no API key)
+- Lead Discovery from public OpenStreetMap data, called from the user's browser (Photon / Nominatim / Open-Meteo geocoding + Overpass mirrors, no API key). The Supabase edge runtime IP is blocked (HTTP 403) by the public geocoders, so discovery does not depend on the edge function. Search usage is logged and limited to 12 searches per hour per workspace.
 - Lead CRM: add, edit, delete with confirmation, search, filters, sort, CSV import/export, duplicate prevention
 - Transparent 0–100 lead score with visible factors
 - AI service layer in a Supabase Edge Function: analysis, offers, messages, reply suggestions, follow-ups
@@ -27,7 +27,7 @@ NEXORA SALES AI is a separate application from NEXORA CONNECT. It does not touch
 
 - `src/` — React + TypeScript application
 - `supabase/migrations/` — versioned SQL migrations (schema, RLS, triggers, RPCs)
-- `supabase/functions/nexora-ai/` — AI and discovery edge function (Deno)
+- `supabase/functions/nexora-ai/` — server-side AI edge function (Deno); also keeps a server discovery action for environments where public map services allow the server IP
 - `tests/` — Vitest unit tests and a live backend integration test script
 - `.github/workflows/deploy.yml` — lint, type check, tests, build and GitHub Pages deploy
 

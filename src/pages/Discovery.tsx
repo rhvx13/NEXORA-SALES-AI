@@ -4,40 +4,14 @@ import { MapPin, Radar, Search, Database, CheckCircle2, ChevronRight, Info } fro
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
-import { callAi } from '../lib/ai';
+import { discoverPublicLeads, type DiscoveryResult } from '../lib/discovery';
 import { errorMessage } from '../lib/validation';
 import { scoreLead } from '../lib/scoring';
 import { logAudit } from '../lib/audit';
 import type { Lead } from '../lib/types';
 import { Badge, EmptyState, Field, Notice, PageHeader, ScorePill, Spinner } from '../components/ui';
 
-interface Candidate {
-  business_name: string;
-  category: string;
-  country: string;
-  city: string;
-  target_type: string;
-  website: string | null;
-  email: string | null;
-  phone: string | null;
-  whatsapp: string | null;
-  instagram_url: string | null;
-  facebook_url: string | null;
-  source_url: string;
-  discovery_date: string;
-  verification_status: 'verified';
-  notes: string;
-  quality_score: number;
-  status: 'new';
-}
-
-interface DiscoveryResult {
-  leads: Candidate[];
-  geocoded: string;
-  total_found: number;
-  skipped_no_name: number;
-  source: string;
-}
+const DISCOVERY_LIMIT_PER_HOUR = 12;
 
 const CATEGORY_OPTIONS = [
   { value: 'food', label: 'Food & drink businesses (restaurants, cafes, bakeries…)' },
@@ -108,20 +82,33 @@ export default function Discovery() {
       return;
     }
     setLoading(true);
+    const started = Date.now();
+    let succeeded = false;
+    let usageUserId: string | null = null;
     try {
-      const res = await callAi<DiscoveryResult>('discover_leads', {
-        workspace_id: workspace.id,
+      const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+      const [{ count }, userResult] = await Promise.all([
+        supabase
+          .from('ai_usage_logs')
+          .select('id', { count: 'exact', head: true })
+          .eq('workspace_id', workspace.id)
+          .eq('task', 'discovery')
+          .gte('created_at', hourAgo),
+        supabase.auth.getUser(),
+      ]);
+      usageUserId = userResult.data.user?.id ?? null;
+      if ((count ?? 0) >= DISCOVERY_LIMIT_PER_HOUR) {
+        setError(`Discovery limit reached (${DISCOVERY_LIMIT_PER_HOUR} searches per hour on the free public data source). Try again later.`);
+        return;
+      }
+      const data = await discoverPublicLeads({
         city: city.trim(),
         country: country.trim(),
         category,
-        target_type: targetType.trim(),
+        targetType: targetType.trim(),
         keywords: keywords.trim(),
       });
-      if (!res.ok) {
-        setError(res.error);
-        return;
-      }
-      const data = res.data as unknown as DiscoveryResult;
+      succeeded = true;
       const scored = data.leads.map((lead) => ({
         ...lead,
         quality_score: scoreLead(lead, primaryService).score,
@@ -133,6 +120,23 @@ export default function Discovery() {
     } catch (err) {
       setError(errorMessage(err));
     } finally {
+      if (usageUserId) {
+        void supabase
+          .from('ai_usage_logs')
+          .insert({
+            workspace_id: workspace.id,
+            user_id: usageUserId,
+            task: 'discovery',
+            model: 'openstreetmap',
+            status: succeeded ? 'success' : 'error',
+            latency_ms: Date.now() - started,
+            error: succeeded ? '' : 'discovery_failed',
+          })
+          .then(
+            () => undefined,
+            () => undefined,
+          );
+      }
       setLoading(false);
     }
   };
@@ -250,7 +254,7 @@ export default function Discovery() {
           </form>
 
           <Notice tone="info">
-            <strong>How discovery works.</strong> The server asks OpenStreetMap (Nominatim + Overpass) for real businesses in the area.
+            <strong>How discovery works.</strong> Your browser asks public OpenStreetMap services (Photon/Nominatim + Overpass) for real businesses in the area.
             Missing fields stay empty. We never guess emails, phone numbers, websites or social profiles. Search limits: 12 searches per hour per user on the free public data source.
           </Notice>
 
