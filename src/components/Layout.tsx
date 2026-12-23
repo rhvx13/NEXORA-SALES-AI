@@ -67,13 +67,14 @@ export default function Layout() {
   };
 
   const name = profile?.full_name || profile?.email || 'Account';
+  const logoSrc = `${import.meta.env.BASE_URL}logo.png`;
 
   return (
     <div className="app-shell">
       <aside className={`sidebar ${open ? 'sidebar-open' : ''}`} aria-label="Main navigation">
         <div className="brand-row">
-          <div className="brand-mark">
-            <img src="/favicon.svg" alt="NEXORA SALES AI" />
+          <div className="brand-mark brand-mark-logo">
+            <img src={logoSrc} alt="" />
           </div>
           <div className="brand-text">
             <strong>NEXORA</strong>
@@ -131,7 +132,7 @@ export default function Layout() {
             <Menu size={20} />
           </button>
           <div className="mobile-brand">
-            <img src="/favicon.svg" alt="" />
+            <img className="mobile-logo" src={logoSrc} alt="" />
             <span>NEXORA SALES AI</span>
           </div>
           <NavLink to="/notifications" className="icon-btn notif-btn" aria-label={`Notifications (${unread} unread)`}>

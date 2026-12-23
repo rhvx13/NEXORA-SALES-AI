@@ -7,6 +7,8 @@ import { Field, Notice } from '../components/ui';
 
 type Mode = 'login' | 'signup' | 'forgot' | 'reset';
 
+const LOGO_SRC = `${import.meta.env.BASE_URL}logo.png`;
+
 const FEATURES = [
   { icon: Radar, text: 'Find local businesses from public map data' },
   { icon: Sparkles, text: 'AI analysis, offers and outreach drafts' },
@@ -105,8 +107,8 @@ export default function AuthPages({ mode }: { mode: Mode }) {
     <div className="auth-layout">
       <section className="auth-hero">
         <div className="auth-brand">
-          <div className="brand-mark">
-            <img src="/favicon.svg" alt="NEXORA SALES AI" />
+          <div className="brand-mark brand-mark-logo">
+            <img src={LOGO_SRC} alt="" />
           </div>
           <div className="brand-text">
             <strong>NEXORA</strong>
