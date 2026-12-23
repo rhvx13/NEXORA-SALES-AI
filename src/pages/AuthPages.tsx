@@ -106,7 +106,7 @@ export default function AuthPages({ mode }: { mode: Mode }) {
       <section className="auth-hero">
         <div className="auth-brand">
           <div className="brand-mark">
-            <Sparkles size={20} />
+            <img src="/favicon.svg" alt="NEXORA SALES AI" />
           </div>
           <div className="brand-text">
             <strong>NEXORA</strong>
