@@ -118,6 +118,17 @@ export function scoreLead(lead: LeadInput, service?: { name?: string | null; des
   return { score, band, factors };
 }
 
+export const QUALIFICATION_MIN_SCORE = 40;
+
+/**
+ * Decide whether a lead passes the workspace qualification threshold.
+ * The threshold is a conservative default: a lead must reach it before the
+ * user sees it as a qualified prospect.
+ */
+export function passesQualification(score: number, minScore: number = QUALIFICATION_MIN_SCORE): boolean {
+  return score >= minScore;
+}
+
 export function scoreBandLabel(band: ScoreResult['band']): string {
   if (band === 'high') return 'High fit';
   if (band === 'medium') return 'Medium fit';

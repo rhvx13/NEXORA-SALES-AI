@@ -6,10 +6,27 @@ import { supabase } from '../lib/supabase';
 import { errorMessage } from '../lib/validation';
 import { logAudit } from '../lib/audit';
 import { LANGUAGES, TONES, type Campaign, type Language, type Service, type Tone } from '../lib/types';
+import { MULTIPLE_CATEGORIES, MULTIPLE_LABELS, LANGUAGE_OPTIONS } from '../lib/campaignOptions';
+import { QUALIFICATION_MIN_SCORE } from '../lib/scoring';
 import { Badge, EmptyState, Field, Modal, Notice, PageHeader } from '../components/ui';
 
 const EMPTY_SERVICE = { name: '', description: '', default_price: '', currency: 'EUR', language: 'en' as Language, tone: 'professional' as Tone };
-const EMPTY_CAMPAIGN = { name: '', service_id: '', category: '', country: '', city: '', target_type: '', keywords: '', status: 'active' as Campaign['status'] };
+const EMPTY_CAMPAIGN = {
+  name: '',
+  service_id: '',
+  category: '',
+  country: '',
+  city: '',
+  target_type: '',
+  keywords: '',
+  status: 'active' as Campaign['status'],
+  budget: '',
+  target_languages: [] as Language[],
+  business_types: [] as string[],
+  max_leads: '',
+  max_outreach_attempts: '3',
+  pause_conditions: '',
+};
 
 export default function Campaigns() {
   const { workspace, services, campaigns, refreshWorkspace } = useAuth();
@@ -120,6 +137,12 @@ export default function Campaigns() {
       target_type: c.target_type,
       keywords: c.keywords,
       status: c.status,
+      budget: c.budget !== null && c.budget !== undefined ? String(c.budget) : '',
+      target_languages: Array.isArray(c.target_languages) ? c.target_languages : [],
+      business_types: Array.isArray(c.business_types) ? c.business_types : [],
+      max_leads: c.max_leads !== null && c.max_leads !== undefined ? String(c.max_leads) : '',
+      max_outreach_attempts: String(c.max_outreach_attempts ?? 3),
+      pause_conditions: c.pause_conditions ?? '',
     });
     setError('');
     setCampaignOpen(true);
@@ -132,30 +155,78 @@ export default function Campaigns() {
       setError('Campaign name is required.');
       return;
     }
+    const budget = campaignForm.budget.trim() === '' ? null : Number(campaignForm.budget);
+    if (budget !== null && (!Number.isFinite(budget) || budget < 0)) {
+      setError('Budget must be a positive number or empty.');
+      return;
+    }
+    const maxLeads = campaignForm.max_leads.trim() === '' ? null : Number(campaignForm.max_leads);
+    if (maxLeads !== null && (!Number.isInteger(maxLeads) || maxLeads < 1 || maxLeads > 5000)) {
+      setError('Max leads must be a whole number between 1 and 5000, or empty.');
+      return;
+    }
+    const attempts = Number(campaignForm.max_outreach_attempts);
+    if (!Number.isInteger(attempts) || attempts < 1 || attempts > 20) {
+      setError('Max outreach attempts must be a whole number between 1 and 20.');
+      return;
+    }
     setSavingCampaign(true);
     setError('');
+    // Core fields exist in every schema version. The extra fields need
+    // migration 0005. When they fail, the save retries with core fields only.
+    const corePayload = {
+      workspace_id: workspace.id,
+      name: campaignForm.name.trim().slice(0, 160),
+      service_id: campaignForm.service_id || null,
+      category: campaignForm.category.trim().slice(0, 100),
+      country: campaignForm.country.trim().slice(0, 100),
+      city: campaignForm.city.trim().slice(0, 100),
+      target_type: campaignForm.target_type.trim().slice(0, 120),
+      keywords: campaignForm.keywords.trim().slice(0, 300),
+      status: campaignForm.status,
+    };
+    const fullPayload = {
+      ...corePayload,
+      budget,
+      target_languages: campaignForm.target_languages.length > 0 ? campaignForm.target_languages : ['en'],
+      business_types:
+        campaignForm.business_types.length > 0
+          ? campaignForm.business_types
+          : (campaignForm.category.trim() ? [campaignForm.category.trim()] : []),
+      max_leads: maxLeads,
+      max_outreach_attempts: attempts,
+      pause_conditions: campaignForm.pause_conditions.trim().slice(0, 500),
+    };
     try {
-      const payload = {
-        workspace_id: workspace.id,
-        name: campaignForm.name.trim().slice(0, 160),
-        service_id: campaignForm.service_id || null,
-        category: campaignForm.category.trim().slice(0, 100),
-        country: campaignForm.country.trim().slice(0, 100),
-        city: campaignForm.city.trim().slice(0, 100),
-        target_type: campaignForm.target_type.trim().slice(0, 120),
-        keywords: campaignForm.keywords.trim().slice(0, 300),
-        status: campaignForm.status,
-      };
       if (editingCampaign) {
-        const { error: err } = await supabase.from('campaigns').update(payload).eq('id', editingCampaign.id).eq('workspace_id', workspace.id);
-        if (err) throw err;
-        await logAudit(workspace.id, 'campaign.updated', 'campaign', editingCampaign.id, { name: payload.name });
+        let savedCoreOnly = false;
+        const { error: err } = await supabase.from('campaigns').update(fullPayload).eq('id', editingCampaign.id).eq('workspace_id', workspace.id);
+        if (err) {
+          const { error: coreErr } = await supabase.from('campaigns').update(corePayload).eq('id', editingCampaign.id).eq('workspace_id', workspace.id);
+          if (coreErr) throw coreErr;
+          savedCoreOnly = true;
+        }
+        await logAudit(workspace.id, 'campaign.updated', 'campaign', editingCampaign.id, {
+          name: fullPayload.name,
+          ...(savedCoreOnly ? { note: 'saved with core fields only' } : {}),
+        });
+        toast(savedCoreOnly ? 'Campaign updated. The new automation fields are not saved yet. Run migration 0005.' : 'Campaign updated.');
       } else {
-        const { data, error: err } = await supabase.from('campaigns').insert(payload).select('id').single();
-        if (err) throw err;
-        await logAudit(workspace.id, 'campaign.created', 'campaign', (data as { id: string }).id, { name: payload.name });
+        let savedCoreOnly = false;
+        const { data, error: err } = await supabase.from('campaigns').insert(fullPayload).select('id').single();
+        let newId = (data as { id: string } | null)?.id;
+        if (err) {
+          const { data: coreData, error: coreErr } = await supabase.from('campaigns').insert(corePayload).select('id').single();
+          if (coreErr) throw coreErr;
+          newId = (coreData as { id: string }).id;
+          savedCoreOnly = true;
+        }
+        await logAudit(workspace.id, 'campaign.created', 'campaign', newId as string, {
+          name: fullPayload.name,
+          ...(savedCoreOnly ? { note: 'saved with core fields only' } : {}),
+        });
+        toast(savedCoreOnly ? 'Campaign created. The new automation fields are not saved yet. Run migration 0005.' : 'Campaign created.');
       }
-      toast(editingCampaign ? 'Campaign updated.' : 'Campaign created.');
       setCampaignOpen(false);
       await refreshWorkspace();
     } catch (err) {
@@ -225,7 +296,17 @@ export default function Campaigns() {
           <h2><Megaphone size={17} /> Campaigns</h2>
           <button type="button" className="btn btn-primary btn-sm" onClick={openCampaignCreate}><Plus size={15} /> New campaign</button>
         </div>
-        <p className="muted small">A campaign groups a target audience and a service. Discovery searches can be saved directly to a campaign.</p>
+        <p className="muted small">
+          A campaign groups a target audience, a service and commercial limits. Discovery searches can be saved directly to a campaign.
+        </p>
+        <ul className="info-list">
+          <li>You can select several business types and several languages per campaign.</li>
+          <li>Budget, maximum leads and maximum outreach attempts are your commercial limits.</li>
+          <li>A campaign stays in Active status until you pause it or a lead opts out.</li>
+          <li>Nothing is sent automatically. Every message needs approval in the Approval Center.</li>
+          <li>Supported business types: restaurants, cafes, hotels, shops, real estate agencies, clinics, gyms, salons, construction companies, professional services, local businesses and other companies.</li>
+          <li>Language options: English, French and Arabic. Select several.</li>
+        </ul>
         {campaigns.length === 0 ? (
           <EmptyState icon={<Megaphone size={22} />} title="No campaigns yet" body="Create a campaign to group leads for a service and target area." action={<button type="button" className="btn btn-primary" onClick={openCampaignCreate}><Plus size={16} /> New campaign</button>} />
         ) : (
@@ -237,10 +318,14 @@ export default function Campaigns() {
                   <div className="item-head">
                     <div>
                       <h3>{c.name}</h3>
+                      <p className="small muted">
+                        Default qualification threshold: {QUALIFICATION_MIN_SCORE}/100. Every stored lead keeps its own transparent score.
+                      </p>
                       <div className="row gap wrap">
-                        <Badge tone={c.status === 'active' ? 'success' : c.status === 'paused' ? 'warning' : 'neutral'}>{c.status}</Badge>
+                        <Badge tone={c.status === 'active' ? 'success' : c.status === 'paused' ? 'warning' : 'neutral'}>
+                          {c.status === 'active' ? 'Active' : c.status === 'paused' ? 'Paused' : 'Archived'}
+                        </Badge>
                         {service ? <Badge tone="violet">{service.name}</Badge> : null}
-                        {c.category ? <Badge tone="neutral">{c.category}</Badge> : null}
                       </div>
                     </div>
                     <div className="row gap">
@@ -251,6 +336,12 @@ export default function Campaigns() {
                   <dl className="detail-grid compact">
                     <div><dt>Location</dt><dd>{[c.city, c.country].filter(Boolean).join(', ') || 'Not set'}</dd></div>
                     <div><dt>Target type</dt><dd>{c.target_type || 'Not set'}</dd></div>
+                    <div><dt>Business types</dt><dd>{c.business_types?.length ? c.business_types.map((b) => MULTIPLE_LABELS[b] ?? b).join(', ') : (c.category || 'None')}</dd></div>
+                    <div><dt>Languages</dt><dd>{c.target_languages?.length ? c.target_languages.map((l) => LANGUAGES.find((x) => x.value === l)?.label ?? l).join(', ') : 'English'}</dd></div>
+                    <div><dt>Budget</dt><dd>{c.budget !== null && c.budget !== undefined ? `${c.budget} EUR` : 'No budget set'}</dd></div>
+                    <div><dt>Max leads</dt><dd>{c.max_leads !== null && c.max_leads !== undefined ? String(c.max_leads) : 'No cap'}</dd></div>
+                    <div><dt>Outreach attempts</dt><dd>{c.max_outreach_attempts ?? 3} per lead</dd></div>
+                    <div><dt>Pause conditions</dt><dd>{c.pause_conditions || 'Manual pause'}</dd></div>
                     <div><dt>Keywords</dt><dd>{c.keywords || 'None'}</dd></div>
                   </dl>
                 </article>
@@ -298,7 +389,7 @@ export default function Campaigns() {
       <Modal open={campaignOpen} title={editingCampaign ? 'Edit campaign' : 'New campaign'} onClose={() => setCampaignOpen(false)} wide footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={() => setCampaignOpen(false)}>Cancel</button>
-          <button type="submit" form="campaign-form" className="btn btn-primary" disabled={savingCampaign}>{savingCampaign ? 'Saving…' : 'Save campaign'}</button>
+          <button type="submit" form="campaign-form" className="btn btn-primary" disabled={savingCampaign}>{savingCampaign ? 'Saving…' : editingCampaign ? 'Save changes' : 'Create campaign'}</button>
         </>
       }>
         <form id="campaign-form" onSubmit={saveCampaign} noValidate>
@@ -334,6 +425,66 @@ export default function Campaigns() {
             </Field>
             <Field label="Keywords" htmlFor="cmp-keywords" className="span-2" hint="Comma separated search keywords.">
               <input id="cmp-keywords" type="text" value={campaignForm.keywords} onChange={(e) => setCampaignForm({ ...campaignForm, keywords: e.target.value })} />
+            </Field>
+            <Field label="Budget (optional)" htmlFor="cmp-budget" hint="Maximum research budget for this campaign.">
+              <input id="cmp-budget" type="number" min="0" step="0.01" value={campaignForm.budget} onChange={(e) => setCampaignForm({ ...campaignForm, budget: e.target.value })} />
+            </Field>
+            <Field label="Max outreach attempts" htmlFor="cmp-attempts" hint="How many messages are prepared per lead. The default is 3.">
+              <input id="cmp-attempts" type="number" min="1" max="20" value={campaignForm.max_outreach_attempts} onChange={(e) => setCampaignForm({ ...campaignForm, max_outreach_attempts: e.target.value })} />
+            </Field>
+            <Field label="Preferred languages" htmlFor="cmp-langs" className="span-2" hint="Choose one or more. English is used when none is chosen.">
+              <div id="cmp-langs" className="row gap wrap">
+                {LANGUAGE_OPTIONS.map((l) => {
+                  const checked = campaignForm.target_languages.includes(l.value as Language);
+                  return (
+                    <label key={l.value} className="check-label">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setCampaignForm((prev) => ({
+                            ...prev,
+                            target_languages: e.target.checked
+                              ? [...prev.target_languages, l.value as Language]
+                              : prev.target_languages.filter((v) => v !== (l.value as Language)),
+                          }))
+                        }
+                      />
+                      {l.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </Field>
+            <Field label="Business types" htmlFor="cmp-types" className="span-2" hint="Select the types this campaign searches for.">
+              <div id="cmp-types" className="row gap wrap">
+                {MULTIPLE_CATEGORIES.map((c) => {
+                  const checked = campaignForm.business_types.includes(c.value);
+                  return (
+                    <label key={c.value} className="check-label">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setCampaignForm((prev) => ({
+                            ...prev,
+                            business_types: e.target.checked
+                              ? [...prev.business_types, c.value]
+                              : prev.business_types.filter((v) => v !== c.value),
+                          }))
+                        }
+                      />
+                      {c.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </Field>
+            <Field label="Max leads" htmlFor="cmp-maxleads" hint="Optional cap on how many prospects this campaign stores.">
+              <input id="cmp-maxleads" type="number" min="1" max="5000" value={campaignForm.max_leads} onChange={(e) => setCampaignForm({ ...campaignForm, max_leads: e.target.value })} />
+            </Field>
+            <Field label="Pause conditions" htmlFor="cmp-pause" className="span-2" hint="Short description of when you want the campaign to pause automatically.">
+              <input id="cmp-pause" type="text" value={campaignForm.pause_conditions} onChange={(e) => setCampaignForm({ ...campaignForm, pause_conditions: e.target.value })} />
             </Field>
           </div>
         </form>

@@ -71,3 +71,21 @@ describe('transparent lead scoring', () => {
     expect(partial.score).toBeGreaterThan(unverified.score);
   });
 });
+
+import { QUALIFICATION_MIN_SCORE, passesQualification } from '../src/lib/scoring';
+
+describe('qualification threshold', () => {
+  it('passes at or above the default threshold', () => {
+    expect(passesQualification(QUALIFICATION_MIN_SCORE)).toBe(true);
+    expect(passesQualification(100)).toBe(true);
+  });
+
+  it('fails below the default threshold', () => {
+    expect(passesQualification(QUALIFICATION_MIN_SCORE - 1)).toBe(false);
+  });
+
+  it('honours a custom threshold', () => {
+    expect(passesQualification(30, 30)).toBe(true);
+    expect(passesQualification(29, 30)).toBe(false);
+  });
+});

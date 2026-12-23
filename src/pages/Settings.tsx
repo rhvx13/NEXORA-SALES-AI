@@ -34,6 +34,9 @@ export default function SettingsPage() {
   const [followUpDays, setFollowUpDays] = useState(String(settings?.follow_up_days ?? 3));
   const [notifyFollowups, setNotifyFollowups] = useState(settings?.notify_followups ?? true);
   const [dailyLimit, setDailyLimit] = useState(String(settings?.daily_ai_limit ?? 60));
+  const [minScore, setMinScore] = useState(String(settings?.min_qualification_score ?? 40));
+  const [maxAttempts, setMaxAttempts] = useState(String(settings?.max_outreach_attempts ?? 3));
+  const [pauseOnOptOut, setPauseOnOptOut] = useState(settings?.pause_on_opt_out ?? true);
   const [savingSettings, setSavingSettings] = useState(false);
 
   const [newPassword, setNewPassword] = useState('');
@@ -130,6 +133,8 @@ export default function SettingsPage() {
     if (!workspace) return;
     const days = Number(followUpDays);
     const limit = Number(dailyLimit);
+    const score = Number(minScore);
+    const attempts = Number(maxAttempts);
     if (!Number.isInteger(days) || days < 1 || days > 60) {
       toast('Follow-up days must be between 1 and 60.', 'error');
       return;
@@ -138,19 +143,27 @@ export default function SettingsPage() {
       toast('Daily AI limit must be between 1 and 500.', 'error');
       return;
     }
+    if (!Number.isInteger(score) || score < 0 || score > 100) {
+      toast('Minimum qualification score must be between 0 and 100.', 'error');
+      return;
+    }
+    if (!Number.isInteger(attempts) || attempts < 1 || attempts > 20) {
+      toast('Max outreach attempts must be between 1 and 20.', 'error');
+      return;
+    }
     setSavingSettings(true);
     try {
       if (settings) {
         const { error: err } = await supabase
           .from('automation_settings')
-          .update({ ai_enabled: aiEnabled, follow_up_days: days, notify_followups: notifyFollowups, daily_ai_limit: limit })
+          .update({ ai_enabled: aiEnabled, follow_up_days: days, notify_followups: notifyFollowups, daily_ai_limit: limit, min_qualification_score: score, max_outreach_attempts: attempts, pause_on_opt_out: pauseOnOptOut })
           .eq('id', settings.id)
           .eq('workspace_id', workspace.id);
         if (err) throw err;
       } else {
         const { error: err } = await supabase
           .from('automation_settings')
-          .insert({ workspace_id: workspace.id, ai_enabled: aiEnabled, follow_up_days: days, notify_followups: notifyFollowups, daily_ai_limit: limit });
+          .insert({ workspace_id: workspace.id, ai_enabled: aiEnabled, follow_up_days: days, notify_followups: notifyFollowups, daily_ai_limit: limit, min_qualification_score: score, max_outreach_attempts: attempts, pause_on_opt_out: pauseOnOptOut });
         if (err) throw err;
       }
       await logAudit(workspace.id, 'settings.updated', 'automation_settings', settings?.id ?? null);
@@ -261,6 +274,16 @@ export default function SettingsPage() {
           <Field label="Daily AI request limit" htmlFor="set-limit" hint="Per workspace, UTC day. 1–500. Free OpenRouter models also have their own limits.">
             <input id="set-limit" type="number" min={1} max={500} value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} />
           </Field>
+          <Field label="Minimum lead qualification score" htmlFor="set-score" hint="Leads below this score are not shown as qualified. 0–100.">
+            <input id="set-score" type="number" min={0} max={100} value={minScore} onChange={(e) => setMinScore(e.target.value)} />
+          </Field>
+          <Field label="Max outreach attempts" htmlFor="set-attempts" hint="Messages prepared per lead. 1–20.">
+            <input id="set-attempts" type="number" min={1} max={20} value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} />
+          </Field>
+          <label className="check-label span-2">
+            <input type="checkbox" checked={pauseOnOptOut} onChange={(e) => setPauseOnOptOut(e.target.checked)} />
+            Pause an active campaign when a lead opts out
+          </label>
           <div className="span-2">
             <button type="submit" className="btn btn-primary" disabled={savingSettings}>{savingSettings ? 'Saving…' : 'Save automation settings'}</button>
           </div>

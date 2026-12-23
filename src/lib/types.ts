@@ -172,6 +172,13 @@ export interface Campaign {
   target_type: string;
   keywords: string;
   status: 'active' | 'paused' | 'archived';
+  budget: number | null;
+  target_languages: Language[];
+  business_types: string[];
+  max_leads: number | null;
+  max_outreach_attempts: number;
+  pause_conditions: string;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -362,6 +369,14 @@ export interface AutomationSettings {
   follow_up_days: number;
   notify_followups: boolean;
   daily_ai_limit: number;
+  max_leads_per_campaign: number | null;
+  max_outreach_attempts: number;
+  min_qualification_score: number;
+  allowed_channels: string[];
+  working_hours_start: string;
+  working_hours_end: string;
+  pause_on_opt_out: boolean;
+  require_approval_before_send: boolean;
   created_at: string;
   updated_at: string;
 }

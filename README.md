@@ -36,6 +36,8 @@ NEXORA SALES AI is a separate application from NEXORA CONNECT. It does not touch
 1. **AI provider (OpenRouter, free models):** add `OPENROUTER_API_KEY` in Supabase Dashboard → Project Settings → Edge Functions → Secrets. Optionally set `OPENROUTER_MODELS` (comma-separated free model IDs) and rate limits `AI_RATE_LIMIT_PER_MIN`, `AI_DAILY_LIMIT`, `DISCOVERY_RATE_LIMIT_PER_HOUR`. Without this key the app works with clearly labelled rule-based templates and discovery still works.
 2. **Message sending:** no email/WhatsApp/Instagram/Facebook sending provider is connected. Approve a message, copy it, open the channel, send it yourself, then click "Mark as manually sent".
 3. **Supabase Auth redirect URLs:** add the deployed site URL (and `.../reset-password`) to Authentication → URL Configuration so password reset emails redirect correctly.
+5. **Campaign automation columns (run migration 0005, 0006 and 0007):** these add campaign budget, target languages, business types, lead caps, outreach limits and pause conditions, plus workspace automation limits and a channel list. They are additive and safe to re-run.
+
 4. **Supabase Auth redirect URLs and email service:** the free built-in email service is heavily rate-limited (a few emails per hour). For reliable confirmation and reset emails, attach your own free SMTP provider in Supabase Auth settings. Alternatively, confirm users manually in the Supabase dashboard.
 
 ## Local development

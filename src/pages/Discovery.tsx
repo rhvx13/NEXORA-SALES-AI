@@ -42,6 +42,7 @@ export default function Discovery() {
   const [saveMessage, setSaveMessage] = useState('');
   const [recent, setRecent] = useState<Lead[]>([]);
 
+
   const primaryService = services[0] ?? null;
 
   const loadRecent = useCallback(async () => {
@@ -100,6 +101,22 @@ export default function Discovery() {
       if ((count ?? 0) >= DISCOVERY_LIMIT_PER_HOUR) {
         setError(`Discovery limit reached (${DISCOVERY_LIMIT_PER_HOUR} searches per hour on the free public data source). Try again later.`);
         return;
+      }
+      // Respect the campaign cap when a campaign is selected.
+      if (campaignId) {
+        const selected = campaigns.find((c) => c.id === campaignId);
+        const cap = selected?.max_leads ?? null;
+        if (cap !== null && cap !== undefined) {
+          const { count: existing } = await supabase
+            .from('leads')
+            .select('id', { count: 'exact', head: true })
+            .eq('workspace_id', workspace.id)
+            .eq('campaign_id', campaignId);
+          if ((existing ?? 0) >= cap) {
+            setError(`This campaign already has its cap of ${cap} prospects. Increase the cap or create another campaign.`);
+            return;
+          }
+        }
       }
       // Every candidate comes from a real OpenStreetMap record. There is no
       // unverified or invented result path in this page.
@@ -239,11 +256,14 @@ export default function Discovery() {
             {campaigns.length > 0 ? (
               <Field label="Save to campaign" htmlFor="disc-campaign" className="span-2">
                 <select id="disc-campaign" value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
-                  {campaigns.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
+                  {campaigns.map((c) => {
+                    const cap = c.max_leads !== null && c.max_leads !== undefined ? ` (cap ${c.max_leads})` : '';
+                    return (
+                      <option key={c.id} value={c.id}>
+                        {c.name}{cap}
+                      </option>
+                    );
+                  })}
                 </select>
               </Field>
             ) : null}
