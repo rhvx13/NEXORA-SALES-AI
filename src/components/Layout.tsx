@@ -14,7 +14,6 @@ import {
   Menu,
   X,
   LogOut,
-  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { supabase, supabaseConfigured } from '../lib/supabase';
@@ -74,7 +73,7 @@ export default function Layout() {
       <aside className={`sidebar ${open ? 'sidebar-open' : ''}`} aria-label="Main navigation">
         <div className="brand-row">
           <div className="brand-mark">
-            <Sparkles size={18} />
+            <img src="/favicon.svg" alt="NEXORA SALES AI" />
           </div>
           <div className="brand-text">
             <strong>NEXORA</strong>
@@ -132,7 +131,7 @@ export default function Layout() {
             <Menu size={20} />
           </button>
           <div className="mobile-brand">
-            <Sparkles size={16} />
+            <img src="/favicon.svg" alt="" />
             <span>NEXORA SALES AI</span>
           </div>
           <NavLink to="/notifications" className="icon-btn notif-btn" aria-label={`Notifications (${unread} unread)`}>
