@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
+  Bot,
   Radar,
   Users,
   Megaphone,
@@ -21,6 +22,7 @@ import { initials } from '../lib/format';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/assistant', label: 'AI Assistant', icon: Bot },
   { to: '/discovery', label: 'Lead Discovery', icon: Radar },
   { to: '/leads', label: 'Leads CRM', icon: Users },
   { to: '/campaigns', label: 'Campaigns', icon: Megaphone },

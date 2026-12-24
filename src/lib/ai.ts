@@ -42,7 +42,8 @@ export type AiAction =
   | 'suggest_reply'
   | 'draft_follow_up'
   | 'discover_leads'
-  | 'send_instagram_message';
+  | 'send_instagram_message'
+  | 'assistant_chat';
 
 interface RawAiResponse<T> {
   ok?: boolean;
@@ -157,6 +158,21 @@ export async function sendInstagramMessage(
   return callAi<InstagramSendResult>('send_instagram_message', {
     workspace_id: workspaceId,
     message_id: messageId,
+  });
+}
+
+export interface AssistantTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export async function askAssistant(
+  workspaceId: string,
+  messages: AssistantTurn[],
+): Promise<AiCallResult<{ reply: string }>> {
+  return callAi<{ reply: string }>('assistant_chat', {
+    workspace_id: workspaceId,
+    messages,
   });
 }
 

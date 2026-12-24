@@ -15,6 +15,7 @@ RUVANTIR SALES AI is a separate application from RUVANTIR CONNECT. It does not t
   - OpenRouter free models only, server-side key, automatic model fallback, timeout, rate limit, usage log
   - Clear rule-based draft templates (labelled) when no AI key is configured or AI is unavailable
 - Offer generator (user-entered price only, editable, saved)
+- Standalone AI Assistant chat page using the configured free models, with per-user history
 - Message writer for email, WhatsApp, Instagram and Facebook in English, French and Arabic
 - Approval Center: approve, reject, edit, save as draft; no message can be sent without approval (enforced in the database)
 - Manual sending workflow: copy, open channel, confirm "mark as manually sent"

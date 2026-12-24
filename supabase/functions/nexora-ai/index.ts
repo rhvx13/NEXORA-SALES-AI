@@ -844,6 +844,154 @@ async function discoverLeads(payload: Record<string, unknown>) {
   };
 }
 
+// ---------- Standalone AI Assistant chat ----------
+const ASSISTANT_SYSTEM = [
+  'You are the independent AI Assistant inside RUVANTIR SALES AI, a B2B prospecting and sales tool.',
+  'Help the user with sales, prospecting, messages, offers, organization and general questions.',
+  'Use the conversation history to stay consistent.',
+  'Never invent a business, person, email address, phone number, website, price, discount, guarantee, testimonial or business achievement. If a fact is missing, say it is missing and ask for it.',
+  'Reply in the same language as the user. Be clear, practical and concise. Use short paragraphs or simple bullet lists when helpful. Avoid markdown tables.',
+  'You cannot send messages, create leads, approve messages or change data yourself. If the user asks for that, tell them which section of the app to use.',
+].join(' ');
+
+interface AssistantOutcome {
+  ok: true;
+  reply: string;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+}
+
+interface AssistantFailure {
+  ok: false;
+  code: string;
+  error: string;
+  httpStatus: number;
+  model: string;
+}
+
+async function runAssistantChat(
+  history: { role: string; content: string }[],
+): Promise<AssistantOutcome | AssistantFailure> {
+  let lastModel = '';
+  let lastCode = 'MODEL_UNAVAILABLE';
+  let lastError = 'No free AI model is available right now.';
+  let authError = '';
+  const deadline = Date.now() + AI_TOTAL_BUDGET_MS;
+  const deadKeys = new Set<string>();
+  const offset = OPENROUTER_KEYS.length > 0 ? keyCursor % OPENROUTER_KEYS.length : 0;
+  keyCursor += 1;
+  const orderedKeys = [...OPENROUTER_KEYS.slice(offset), ...OPENROUTER_KEYS.slice(0, offset)];
+
+  models: for (const model of MODEL_LIST) {
+    lastModel = model;
+    for (const key of orderedKeys) {
+      if (deadKeys.has(key)) continue;
+      const remaining = deadline - Date.now();
+      if (remaining < 4000) {
+        lastCode = 'AI_TIMEOUT';
+        lastError = 'The AI request ran out of time.';
+        break models;
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), Math.min(AI_TIMEOUT_MS, remaining));
+      try {
+        const res = await fetch(OPENROUTER_URL, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            Authorization: `Bearer ${key}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': 'https://rhvx13.github.io/RUVANTIR-SALES-AI/',
+            'X-Title': 'RUVANTIR SALES AI',
+          },
+          body: JSON.stringify({
+            model,
+            messages: [{ role: 'system', content: ASSISTANT_SYSTEM }, ...history],
+            temperature: 0.6,
+            max_tokens: 1200,
+          }),
+        });
+        const text = await res.text();
+        let body: Record<string, unknown> = {};
+        try {
+          body = JSON.parse(text);
+        } catch {
+          body = {};
+        }
+        if (res.status === 401 || res.status === 403) {
+          authError = 'An AI provider key was rejected.';
+          deadKeys.add(key);
+          lastCode = 'AI_AUTH_ERROR';
+          lastError = 'The AI provider key was rejected.';
+          continue;
+        }
+        if (!res.ok) {
+          const errorObj = body.error as Record<string, unknown> | undefined;
+          const metaRaw = cleanText((errorObj?.metadata as Record<string, unknown> | undefined)?.raw, 120);
+          const providerError = cleanText(errorObj?.message ?? body.error, 300) + (metaRaw ? ` (${metaRaw})` : '');
+          if (res.status === 429) {
+            deadKeys.add(key);
+            lastCode = 'MODEL_BUSY';
+            lastError = providerError || 'Model is busy.';
+            continue;
+          }
+          if (res.status === 404 || res.status >= 500 || res.status === 400) {
+            lastCode = 'MODEL_UNAVAILABLE';
+            lastError = providerError || `Model returned ${res.status}.`;
+            break;
+          }
+          return {
+            ok: false,
+            code: 'AI_PROVIDER_ERROR',
+            error: providerError || `AI provider error (${res.status}).`,
+            httpStatus: 502,
+            model,
+          };
+        }
+        if (body.error) {
+          lastCode = 'MODEL_UNAVAILABLE';
+          lastError = cleanText((body.error as Record<string, unknown>).message ?? body.error, 300);
+          break;
+        }
+        const choices = body.choices as { message?: { content?: string } }[] | undefined;
+        const reply = cleanText(choices?.[0]?.message?.content ?? '', 6000);
+        if (!reply) {
+          lastCode = 'INVALID_AI_RESPONSE';
+          lastError = 'The AI model returned an empty answer.';
+          continue;
+        }
+        const usage = (body.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number };
+        return {
+          ok: true,
+          reply,
+          model,
+          promptTokens: Number(usage.prompt_tokens ?? 0) || 0,
+          completionTokens: Number(usage.completion_tokens ?? 0) || 0,
+        };
+      } catch (err) {
+        const isTimeout = err instanceof Error && err.name === 'AbortError';
+        lastCode = isTimeout ? 'AI_TIMEOUT' : 'MODEL_UNAVAILABLE';
+        lastError = isTimeout ? 'The AI model timed out.' : 'Could not reach the AI provider.';
+        continue;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  const allKeysRejected = Boolean(authError) && (lastCode === 'AI_AUTH_ERROR' || deadKeys.size >= OPENROUTER_KEYS.length);
+  return {
+    ok: false,
+    code: allKeysRejected ? 'AI_AUTH_ERROR' : lastCode,
+    error: allKeysRejected
+      ? 'All configured AI provider keys were rejected. Check the OpenRouter keys in Supabase secrets.'
+      : `${lastError} No free AI model completed the request.`,
+    httpStatus: allKeysRejected ? 502 : lastCode === 'INVALID_AI_RESPONSE' ? 502 : 503,
+    model: lastModel,
+  };
+}
+
 // ---------- Instagram Messaging helpers ----------
 async function serviceRest(path: string, init: RequestInit = {}): Promise<Response> {
   return fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
@@ -1375,23 +1523,27 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  if (!['analyze_lead', 'generate_offer', 'generate_message', 'suggest_reply', 'draft_follow_up'].includes(action)) {
+  if (!['analyze_lead', 'generate_offer', 'generate_message', 'suggest_reply', 'draft_follow_up', 'assistant_chat'].includes(action)) {
     return json(400, { error: 'Unsupported action.', code: 'VALIDATION_ERROR' });
   }
 
+  const isAssistant = action === 'assistant_chat';
+
   // Validate AI input sizes before calling the provider.
   const lead = (body.lead ?? {}) as Record<string, unknown>;
-  if (action === 'generate_offer') {
-    if (!cleanText(body.service_name, 200)) {
-      return json(400, { error: 'Service name is required.', code: 'VALIDATION_ERROR' });
+  if (!isAssistant) {
+    if (action === 'generate_offer') {
+      if (!cleanText(body.service_name, 200)) {
+        return json(400, { error: 'Service name is required.', code: 'VALIDATION_ERROR' });
+      }
     }
-  }
-  if (!lead || typeof lead !== 'object' || !cleanText(lead.business_name, 200)) {
-    return json(400, { error: 'A lead with a business name is required.', code: 'VALIDATION_ERROR' });
-  }
-  if (action === 'generate_message' || action === 'draft_follow_up') {
-    if (!['email', 'whatsapp', 'instagram', 'facebook'].includes(String(body.channel))) {
-      return json(400, { error: 'Unsupported channel.', code: 'VALIDATION_ERROR' });
+    if (!lead || typeof lead !== 'object' || !cleanText(lead.business_name, 200)) {
+      return json(400, { error: 'A lead with a business name is required.', code: 'VALIDATION_ERROR' });
+    }
+    if (action === 'generate_message' || action === 'draft_follow_up') {
+      if (!['email', 'whatsapp', 'instagram', 'facebook'].includes(String(body.channel))) {
+        return json(400, { error: 'Unsupported channel.', code: 'VALIDATION_ERROR' });
+      }
     }
   }
 
@@ -1442,6 +1594,47 @@ Deno.serve(async (req: Request) => {
       error: 'AI provider is not configured. Add OPENROUTER_API_KEY to the Supabase Edge Function secrets. A rule-based template will be used as a fallback.',
       code: 'AI_NOT_CONFIGURED',
     });
+  }
+
+  if (isAssistant) {
+    const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+    const history = rawMessages
+      .filter((m): m is Record<string, unknown> => Boolean(m) && typeof m === 'object')
+      .map((m) => ({
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        content: cleanText(m.content, 4000),
+      }))
+      .filter((m) => m.content.length > 0)
+      .slice(-20);
+    if (history.length === 0 || history[history.length - 1].role !== 'user') {
+      return json(400, { error: 'Write a message to send to the assistant.', code: 'VALIDATION_ERROR' });
+    }
+    const started = Date.now();
+    const outcome = await runAssistantChat(history);
+    const latency = Date.now() - started;
+    if (!outcome.ok) {
+      await logUsage(token, {
+        workspace_id: workspaceId,
+        user_id: user.id,
+        task: 'assistant_chat',
+        model: outcome.model,
+        status: outcome.code === 'INVALID_AI_RESPONSE' ? 'invalid_response' : outcome.code === 'AI_TIMEOUT' ? 'ai_timeout' : 'model_unavailable',
+        latency_ms: latency,
+        error: outcome.code,
+      });
+      return json(outcome.httpStatus, { error: outcome.error, code: outcome.code, model: outcome.model });
+    }
+    await logUsage(token, {
+      workspace_id: workspaceId,
+      user_id: user.id,
+      task: 'assistant_chat',
+      model: outcome.model,
+      status: 'success',
+      prompt_tokens: outcome.promptTokens,
+      completion_tokens: outcome.completionTokens,
+      latency_ms: latency,
+    });
+    return json(200, { ok: true, data: { reply: outcome.reply }, model: outcome.model });
   }
 
   const started = Date.now();
