@@ -64,6 +64,9 @@ export default function SettingsPage() {
     setFollowUpDays(String(settings?.follow_up_days ?? 3));
     setNotifyFollowups(settings?.notify_followups ?? true);
     setDailyLimit(String(settings?.daily_ai_limit ?? 60));
+    setMinScore(String(settings?.min_qualification_score ?? 40));
+    setMaxAttempts(String(settings?.max_outreach_attempts ?? 3));
+    setPauseOnOptOut(settings?.pause_on_opt_out ?? true);
   }, [settings]);
 
   const loadMeta = useCallback(async () => {
