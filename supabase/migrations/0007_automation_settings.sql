@@ -29,4 +29,4 @@ create trigger trg_automation_channel_defaults
   before insert or update on public.automation_settings
   for each row execute function public.automation_channel_defaults();
 
-grant execute on function public.automation_channel_defaults() to authenticated;
+revoke all on function public.automation_channel_defaults() from public, anon, authenticated;
