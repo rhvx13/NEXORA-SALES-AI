@@ -19,7 +19,13 @@ const MODELS = (Deno.env.get('OPENROUTER_MODELS') ?? '')
   .split(',')
   .map((m) => m.trim())
   .filter(Boolean);
-const MODEL_LIST = MODELS.length > 0 ? MODELS : DEFAULT_MODELS;
+
+// Keep paid model IDs out of the fallback chain, even when a secret is misconfigured.
+const MODEL_CANDIDATES = MODELS.length > 0 ? MODELS : DEFAULT_MODELS;
+const FREE_MODEL_CANDIDATES = MODEL_CANDIDATES.filter(
+  (model) => model === 'openrouter/free' || model.endsWith(':free'),
+);
+const MODEL_LIST = FREE_MODEL_CANDIDATES.length > 0 ? FREE_MODEL_CANDIDATES : DEFAULT_MODELS;
 const RATE_PER_MIN = Number(Deno.env.get('AI_RATE_LIMIT_PER_MIN') ?? '12');
 const DEFAULT_DAILY_LIMIT = Number(Deno.env.get('AI_DAILY_LIMIT') ?? '60');
 const DISCOVERY_PER_HOUR = Number(Deno.env.get('DISCOVERY_RATE_LIMIT_PER_HOUR') ?? '12');
@@ -760,7 +766,7 @@ async function discoverLeads(payload: Record<string, unknown>) {
       facebook_url: facebook,
       source_url: `https://www.openstreetmap.org/${el.type}/${el.id}`,
       discovery_date: new Date().toISOString().slice(0, 10),
-      verification_status: 'verified',
+      verification_status: 'unverified',
       notes: noteParts.join(' | ').slice(0, 1000),
       quality_score: 0,
       status: 'new',
