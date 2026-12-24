@@ -122,7 +122,7 @@ describe('mapOsmElements', () => {
     expect(first.instagram_url).toBeNull();
     expect(first.facebook_url).toBeNull();
     expect(first.source_url).toBe('https://www.openstreetmap.org/node/101');
-    expect(first.verification_status).toBe('verified');
+    expect(first.verification_status).toBe('unverified');
     expect(first.notes).toContain('Address: 12 Rue de la Republique, Lyon');
     expect(second.instagram_url).toBe('https://instagram.com/bistrosocial');
     expect(second.phone).toBeNull();

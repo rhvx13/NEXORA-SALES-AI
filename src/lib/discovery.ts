@@ -18,7 +18,7 @@ export interface DiscoveryCandidate {
   facebook_url: string | null;
   source_url: string;
   discovery_date: string;
-  verification_status: 'verified';
+  verification_status: 'unverified';
   notes: string;
   quality_score: number;
   status: 'new';
@@ -331,7 +331,7 @@ export function mapOsmElements(
       facebook_url: facebook,
       source_url: `https://www.openstreetmap.org/${el.type}/${el.id}`,
       discovery_date: new Date().toISOString().slice(0, 10),
-      verification_status: 'verified',
+      verification_status: 'unverified',
       notes: noteParts.join(' | ').slice(0, 1000),
       quality_score: 0,
       status: 'new',

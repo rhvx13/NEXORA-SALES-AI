@@ -1,6 +1,8 @@
 name: Build, test and deploy NEXORA SALES AI
 
 on:
+  pull_request:
+    branches: ["main"]
   push:
     branches: ["main"]
   workflow_dispatch:
@@ -39,6 +41,12 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check the Supabase AI Edge Function
+        run: deno check supabase/functions/nexora-ai/index.ts
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload site artifact
@@ -47,6 +55,7 @@ jobs:
           path: "./dist"
 
   deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

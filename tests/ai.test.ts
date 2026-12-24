@@ -66,6 +66,14 @@ describe('AI client', () => {
     expect(JSON.stringify(init)).not.toContain('OPENROUTER');
   });
 
+  it('does not allow request payload to override the selected action', async () => {
+    const fn = mockFetch(200, { ok: true, data: { reply: 'Hello' }, model: 'free-model' });
+    await callAi('suggest_reply', { workspace_id: 'ws-1', action: 'generate_offer' });
+    const [, init] = fn.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body.action).toBe('suggest_reply');
+  });
+
   it('parses AI status and free limits', async () => {
     mockFetch(200, {
       ok: true,
