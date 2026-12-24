@@ -1,8 +1,8 @@
-# NEXORA SALES AI
+# RUVANTIR SALES AI
 
 AI-assisted customer acquisition and sales management for small businesses and independent service providers.
 
-NEXORA SALES AI is a separate application from NEXORA CONNECT. It does not touch the NEXORA CONNECT code, database or edge functions.
+RUVANTIR SALES AI is a separate application from RUVANTIR CONNECT. It does not touch the RUVANTIR CONNECT code, database or edge functions.
 
 ## What is included
 
