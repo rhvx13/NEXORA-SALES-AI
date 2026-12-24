@@ -1,4 +1,4 @@
-name: Build, test and deploy NEXORA SALES AI
+name: Build, test and deploy RUVANTIR SALES AI
 
 on:
   pull_request:

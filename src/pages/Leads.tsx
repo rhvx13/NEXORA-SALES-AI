@@ -334,7 +334,7 @@ export default function Leads() {
       toast('There are no leads to export.', 'info');
       return;
     }
-    downloadTextFile(`nexora-leads-${new Date().toISOString().slice(0, 10)}.csv`, leadsToCsv(filtered));
+    downloadTextFile(`ruvantir-leads-${new Date().toISOString().slice(0, 10)}.csv`, leadsToCsv(filtered));
     toast(`Exported ${filtered.length} lead${filtered.length === 1 ? '' : 's'}.`);
   };
 
