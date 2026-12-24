@@ -77,7 +77,7 @@ export default function Layout() {
             <img src={logoSrc} alt="" />
           </div>
           <div className="brand-text">
-            <strong>NEXORA</strong>
+            <strong>VORZALUNE</strong>
             <span>SALES AI</span>
           </div>
           <button type="button" className="icon-btn sidebar-close" aria-label="Close menu" onClick={() => setOpen(false)}>
@@ -133,7 +133,7 @@ export default function Layout() {
           </button>
           <div className="mobile-brand">
             <img className="mobile-logo" src={logoSrc} alt="" />
-            <span>NEXORA SALES AI</span>
+            <span>VORZALUNE SALES AI</span>
           </div>
           <NavLink to="/notifications" className="icon-btn notif-btn" aria-label={`Notifications (${unread} unread)`}>
             <Bell size={19} />
