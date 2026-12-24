@@ -1,8 +1,8 @@
-# VORZALUNE SALES AI
+# RUVANTIR SALES AI
 
 AI-assisted customer acquisition and sales management for small businesses and independent service providers.
 
-VORZALUNE SALES AI is a separate application from VORZALUNE CONNECT. It does not touch the VORZALUNE CONNECT code, database or edge functions.
+RUVANTIR SALES AI is a separate application from RUVANTIR CONNECT. It does not touch the RUVANTIR CONNECT code, database or edge functions.
 
 ## What is included
 
