@@ -1,8 +1,8 @@
-# NEXORA SALES AI
+# VORZALUNE SALES AI
 
 AI-assisted customer acquisition and sales management for small businesses and independent service providers.
 
-NEXORA SALES AI is a separate application from NEXORA CONNECT. It does not touch the NEXORA CONNECT code, database or edge functions.
+VORZALUNE SALES AI is a separate application from VORZALUNE CONNECT. It does not touch the VORZALUNE CONNECT code, database or edge functions.
 
 ## What is included
 
