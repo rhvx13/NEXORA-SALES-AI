@@ -25,6 +25,15 @@ const DEFAULT_MODELS = [
   'google/gemma-4-31b-it:free',
   'nvidia/nemotron-3.5-lightning:free',
   'z-ai/glm-5.3:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'prime-intellect/intellect-4:free',
+  'scaledown/toolcall:free',
+  'particle-ai/particle-1:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+  'recursive/flint-v1.1:free',
+  'liquid/lfm-3-1.7b:free',
   'openrouter/free',
 ];
 const MODELS = (Deno.env.get('OPENROUTER_MODELS') ?? '')
@@ -459,7 +468,9 @@ async function runAiTask(
           continue;
         }
         if (!res.ok) {
-          const providerError = cleanText((body.error as Record<string, unknown> | undefined)?.message ?? body.error, 300);
+          const errorObj = body.error as Record<string, unknown> | undefined;
+        const metaRaw = cleanText((errorObj?.metadata as Record<string, unknown> | undefined)?.raw, 120);
+        const providerError = cleanText(errorObj?.message ?? body.error, 300) + (metaRaw ? ` (${metaRaw})` : '');
           if (res.status === 429) {
             deadKeys.add(key);
             lastCode = 'MODEL_BUSY';
