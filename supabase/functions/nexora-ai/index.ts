@@ -1,4 +1,4 @@
-// NEXORA SALES AI — server-side AI and lead discovery edge function.
+// RUVANTIR SALES AI — server-side AI and lead discovery edge function.
 // - Validates the user JWT and workspace membership on every request.
 // - Keeps OPENROUTER_API_KEY in Supabase Edge Function secrets (never sent to the browser).
 // - Uses free OpenRouter models only, with automatic model fallback and timeouts.
@@ -160,7 +160,7 @@ async function countUsage(
 
 // ---------- Prompts and validation ----------
 const BASE_SYSTEM = [
-  'You are a careful sales assistant inside NEXORA SALES AI, a B2B prospecting tool.',
+  'You are a careful sales assistant inside RUVANTIR SALES AI, a B2B prospecting tool.',
   'Use ONLY facts present in the JSON input. Never invent a business, person, email address, phone number, website, social profile, price, discount, guarantee, testimonial, customer name or business achievement.',
   'If a fact is missing, say it is not available. Do not guess.',
   'Write in the requested language and tone. Avoid spam-like wording, fake urgency, deceptive claims and pressure.',
@@ -403,8 +403,8 @@ async function runAiTask(
         headers: {
           Authorization: `Bearer ${OPENROUTER_API_KEY}`,
           'Content-Type': 'application/json',
-          'HTTP-Referer': 'https://rhvx13.github.io/NEXORA-SALES-AI/',
-          'X-Title': 'NEXORA SALES AI',
+          'HTTP-Referer': 'https://rhvx13.github.io/RUVANTIR-SALES-AI/',
+          'X-Title': 'RUVANTIR SALES AI',
         },
         body: JSON.stringify({
           model,
