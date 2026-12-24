@@ -111,7 +111,7 @@ export default function AuthPages({ mode }: { mode: Mode }) {
             <img src={LOGO_SRC} alt="" />
           </div>
           <div className="brand-text">
-            <strong>NEXORA</strong>
+            <strong>VORZALUNE</strong>
             <span>SALES AI</span>
           </div>
         </div>
