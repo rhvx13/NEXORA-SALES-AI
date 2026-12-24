@@ -70,7 +70,7 @@ export async function callAi<T = unknown>(
         apikey: SUPABASE_ANON_KEY,
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ action, ...payload }),
+      body: JSON.stringify({ ...payload, action }),
     });
     let json: RawAiResponse<T> = {};
     try {
