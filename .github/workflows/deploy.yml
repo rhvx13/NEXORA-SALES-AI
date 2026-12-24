@@ -41,6 +41,12 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check the Supabase AI Edge Function
+        run: deno check supabase/functions/nexora-ai/index.ts
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload site artifact
