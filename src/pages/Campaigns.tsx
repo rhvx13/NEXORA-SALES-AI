@@ -3,7 +3,7 @@ import { Megaphone, Plus, Pencil, Trash2, Sparkles, RefreshCw } from 'lucide-rea
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
-import { errorMessage } from '../lib/validation';
+import { currencyError, errorMessage, normalizeCurrency } from '../lib/validation';
 import { logAudit } from '../lib/audit';
 import { LANGUAGES, TONES, type Campaign, type Language, type Service, type Tone } from '../lib/types';
 import { MULTIPLE_CATEGORIES, MULTIPLE_LABELS, LANGUAGE_OPTIONS } from '../lib/campaignOptions';
@@ -75,6 +75,11 @@ export default function Campaigns() {
       setError('Default price must be a positive number or empty.');
       return;
     }
+    const currencyIssue = currencyError(serviceForm.currency);
+    if (currencyIssue) {
+      setError(currencyIssue);
+      return;
+    }
     setSavingService(true);
     setError('');
     try {
@@ -83,7 +88,7 @@ export default function Campaigns() {
         name: serviceForm.name.trim().slice(0, 160),
         description: serviceForm.description.trim().slice(0, 4000),
         default_price: price,
-        currency: serviceForm.currency.trim().toUpperCase().slice(0, 3) || 'EUR',
+        currency: normalizeCurrency(serviceForm.currency, 'EUR'),
         language: serviceForm.language,
         tone: serviceForm.tone,
       };
@@ -369,8 +374,8 @@ export default function Campaigns() {
             <Field label="Default price (optional)" htmlFor="svc-price">
               <input id="svc-price" type="number" min="0" step="0.01" value={serviceForm.default_price} onChange={(e) => setServiceForm({ ...serviceForm, default_price: e.target.value })} />
             </Field>
-            <Field label="Currency" htmlFor="svc-currency">
-              <input id="svc-currency" type="text" maxLength={3} value={serviceForm.currency} onChange={(e) => setServiceForm({ ...serviceForm, currency: e.target.value.toUpperCase() })} />
+            <Field label="Currency" htmlFor="svc-currency" hint="3-letter code such as EUR, USD or MAD (DH becomes MAD).">
+              <input id="svc-currency" type="text" maxLength={20} value={serviceForm.currency} placeholder="EUR" onChange={(e) => setServiceForm({ ...serviceForm, currency: e.target.value.toUpperCase() })} />
             </Field>
             <Field label="Default language" htmlFor="svc-lang">
               <select id="svc-lang" value={serviceForm.language} onChange={(e) => setServiceForm({ ...serviceForm, language: e.target.value as Language })}>

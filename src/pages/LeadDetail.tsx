@@ -27,7 +27,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
-import { errorMessage, validateMessageInput, validateOfferInput } from '../lib/validation';
+import { currencyError, errorMessage, normalizeCurrency, validateMessageInput, validateOfferInput } from '../lib/validation';
 import { scoreLead, scoreBandLabel } from '../lib/scoring';
 import { addDays, formatDate, formatDateTime, formatMoney, relativeTime, toDateInput } from '../lib/format';
 import { generateAnalysis, generateFollowUp, generateMessage, generateOffer, generateReply } from '../lib/ai';
@@ -582,6 +582,8 @@ function OffersTab({
 
   const generate = async () => {
     const validation = validateOfferInput({ price, serviceName: service?.name ?? '', language, tone });
+    const currencyIssue = currencyError(currency);
+    if (currencyIssue) validation.currency = currencyIssue;
     if (Object.keys(validation).length > 0) {
       setErrors(validation);
       return;
@@ -596,7 +598,7 @@ function OffersTab({
           serviceName: service?.name ?? '',
           serviceDescription: service?.description ?? '',
           price: Number(price),
-          currency: currency.toUpperCase().slice(0, 3) || 'EUR',
+          currency: normalizeCurrency(currency, 'EUR'),
           language,
           tone,
           customerNeeds: needs,
@@ -645,6 +647,12 @@ function OffersTab({
       toast('Offer title and introduction are required.', 'error');
       return;
     }
+    const currencyIssue = currencyError(currency);
+    if (currencyIssue) {
+      setErrors({ ...errors, currency: currencyIssue });
+      toast(currencyIssue, 'error');
+      return;
+    }
     setSaving(true);
     try {
       const benefitList = draftBenefits.split('\n').map((b) => b.trim()).filter(Boolean);
@@ -659,7 +667,7 @@ function OffersTab({
         solution: draft.solution.trim(),
         benefits: benefitList,
         price: numericPrice,
-        currency: currency.toUpperCase().slice(0, 3) || 'EUR',
+        currency: normalizeCurrency(currency, 'EUR'),
         price_display: draft.price_display.trim(),
         call_to_action: draft.call_to_action.trim(),
         customer_needs: needs.trim(),
@@ -727,8 +735,8 @@ function OffersTab({
           <Field label="Price *" htmlFor="offer-price" error={errors.price}>
             <input id="offer-price" type="number" min="0" step="0.01" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="e.g. 390" />
           </Field>
-          <Field label="Currency" htmlFor="offer-currency">
-            <input id="offer-currency" type="text" maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
+          <Field label="Currency" htmlFor="offer-currency" error={errors.currency} hint="3-letter code such as EUR, USD or MAD (DH becomes MAD).">
+            <input id="offer-currency" type="text" maxLength={20} value={currency} placeholder="EUR" onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
           </Field>
           <Field label="Language" htmlFor="offer-language">
             <select id="offer-language" value={language} onChange={(e) => setLanguage(e.target.value as Language)}>

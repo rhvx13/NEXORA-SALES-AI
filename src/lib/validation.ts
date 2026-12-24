@@ -150,6 +150,41 @@ export function validateMessageInput(input: {
   return errors;
 }
 
+const CURRENCY_ALIASES: Record<string, string> = {
+  '€': 'EUR',
+  EURO: 'EUR',
+  EUROS: 'EUR',
+  $: 'USD',
+  DOLLAR: 'USD',
+  DOLLARS: 'USD',
+  '£': 'GBP',
+  DH: 'MAD',
+  DHS: 'MAD',
+  DIRHAM: 'MAD',
+  DIRHAMS: 'MAD',
+  'درهم': 'MAD',
+  'د.م.': 'MAD',
+  'د.م': 'MAD',
+};
+
+export function currencyError(value: unknown): string {
+  const raw = cleanText(value, 20);
+  if (!raw) return '';
+  const upper = raw.toUpperCase();
+  if (CURRENCY_ALIASES[upper] || CURRENCY_ALIASES[raw]) return '';
+  if (/^[A-Z]{3}$/.test(upper)) return '';
+  return 'Enter a 3-letter currency code such as EUR, USD or MAD.';
+}
+
+export function normalizeCurrency(value: unknown, fallback = 'EUR'): string {
+  const raw = cleanText(value, 20);
+  if (!raw) return fallback;
+  const upper = raw.toUpperCase();
+  const alias = CURRENCY_ALIASES[upper] ?? CURRENCY_ALIASES[raw];
+  if (alias) return alias;
+  return /^[A-Z]{3}$/.test(upper) ? upper : fallback;
+}
+
 export function normalizeLanguage(value: unknown): Language {
   return value === 'fr' || value === 'ar' ? value : 'en';
 }

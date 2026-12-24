@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   cleanText,
+  currencyError,
   isValidEmail,
   isValidHttpUrl,
   normalizeChannel,
+  normalizeCurrency,
   normalizeLanguage,
   normalizeTone,
   normalizeUrl,
@@ -82,6 +84,20 @@ describe('input validation', () => {
     expect(validateMessageInput({ body: 'Hello', channel: 'sms' }).channel).toBeTruthy();
     expect(validateMessageInput({ body: 'x'.repeat(1600), channel: 'whatsapp' }).body).toBeTruthy();
     expect(validateMessageInput({ body: 'Hello there', channel: 'whatsapp' })).toEqual({});
+  });
+
+  it('normalizes currency codes and rejects short codes', () => {
+    expect(normalizeCurrency('eur')).toBe('EUR');
+    expect(normalizeCurrency(' DH ')).toBe('MAD');
+    expect(normalizeCurrency('درهم')).toBe('MAD');
+    expect(normalizeCurrency('€')).toBe('EUR');
+    expect(normalizeCurrency('')).toBe('EUR');
+    expect(normalizeCurrency('US')).toBe('EUR');
+    expect(currencyError('EUR')).toBe('');
+    expect(currencyError('DH')).toBe('');
+    expect(currencyError('')).toBe('');
+    expect(currencyError('US')).toBeTruthy();
+    expect(currencyError('د.م.')).toBe('');
   });
 
   it('normalizes enum-like settings to safe defaults', () => {
