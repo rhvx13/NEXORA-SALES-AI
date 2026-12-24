@@ -342,7 +342,7 @@ export default function Discovery() {
                             {!lead.website && !lead.email && !lead.phone && !lead.whatsapp && !lead.instagram_url && !lead.facebook_url ? <span className="muted">No public contact fields in the source</span> : null}
                           </div>
                           <a href={lead.source_url} target="_blank" rel="noreferrer noopener" className="source-link">
-                            <CheckCircle2 size={13} /> Verified source: OpenStreetMap
+                            <CheckCircle2 size={13} /> Public map source: OpenStreetMap
                           </a>
                         </div>
                       </article>
@@ -368,7 +368,7 @@ export default function Discovery() {
             <ul className="info-list">
               <li><Info size={15} /> OpenStreetMap is free and open, but coverage and contact details vary by area.</li>
               <li><Info size={15} /> No scraping of restricted sites and no bypassing of access controls.</li>
-              <li><Info size={15} /> A verified source link means the business record exists in public map data, not that every contact field is confirmed.</li>
+              <li><Info size={15} /> Public map records can be outdated. Manually verify each business and its contact details before outreach.</li>
               <li><Info size={15} /> If public data is not available for your area, add leads manually or import a CSV you collected lawfully.</li>
             </ul>
           </section>
