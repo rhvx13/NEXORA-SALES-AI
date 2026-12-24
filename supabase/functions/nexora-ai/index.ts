@@ -55,10 +55,22 @@ const AI_TOTAL_BUDGET_MS = 30000;
 let keyCursor = 0;
 const MAX_BODY_BYTES = 24000;
 
+// Instagram Messaging (official Meta API with Instagram Login).
+// Secrets stay server-side; nothing is exposed to the browser.
+const SERVICE_ROLE_KEY = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '').trim();
+const META_IG_TOKEN = (Deno.env.get('META_INSTAGRAM_ACCESS_TOKEN') ?? '').trim();
+const META_IG_ACCOUNT_ID = (Deno.env.get('META_INSTAGRAM_ACCOUNT_ID') ?? '').trim();
+const META_IG_VERIFY_TOKEN = (Deno.env.get('META_INSTAGRAM_VERIFY_TOKEN') ?? '').trim();
+const META_APP_SECRET = (Deno.env.get('META_APP_SECRET') ?? '').trim();
+const META_IG_WORKSPACE_ID = (Deno.env.get('META_INSTAGRAM_WORKSPACE_ID') ?? '').trim();
+const META_GRAPH_VERSION = (Deno.env.get('META_GRAPH_VERSION') ?? 'v23.0').trim();
+const META_GRAPH_ORIGIN = 'https://graph.instagram.com';
+const INSTAGRAM_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 };
 
 function json(status: number, body: Record<string, unknown>): Response {
@@ -832,14 +844,339 @@ async function discoverLeads(payload: Record<string, unknown>) {
   };
 }
 
+// ---------- Instagram Messaging helpers ----------
+async function serviceRest(path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...init,
+    headers: {
+      apikey: SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SERVICE_ROLE_KEY}`,
+      'Content-Type': 'application/json',
+      ...(init.headers ?? {}),
+    },
+  });
+}
+
+async function serviceJson<T>(path: string, init: RequestInit = {}): Promise<T | null> {
+  try {
+    const res = await serviceRest(path, init);
+    if (!res.ok) return null;
+    const text = await res.text();
+    return text ? (JSON.parse(text) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function serviceInsert<T>(table: string, row: Record<string, unknown>): Promise<T | null> {
+  return serviceJson<T>(table, {
+    method: 'POST',
+    headers: { Prefer: 'return=representation' },
+    body: JSON.stringify(row),
+  });
+}
+
+async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(message));
+  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function instagramStatus() {
+  const token_set = Boolean(META_IG_TOKEN);
+  const account_id_set = Boolean(META_IG_ACCOUNT_ID);
+  const verify_token_set = Boolean(META_IG_VERIFY_TOKEN);
+  const app_secret_set = Boolean(META_APP_SECRET);
+  return {
+    configured: token_set && account_id_set && verify_token_set && app_secret_set,
+    can_send: token_set && account_id_set,
+    can_receive: verify_token_set && app_secret_set,
+    token_set,
+    account_id_set,
+    verify_token_set,
+    app_secret_set,
+    webhook_url: `${SUPABASE_URL}/functions/v1/nexora-ai?action=instagram_webhook`,
+    window_hours: 24,
+  };
+}
+
+function handleInstagramVerify(url: URL): Response {
+  const mode = url.searchParams.get('hub.mode') ?? '';
+  const token = url.searchParams.get('hub.verify_token') ?? '';
+  const challenge = url.searchParams.get('hub.challenge') ?? '';
+  if (mode === 'subscribe' && META_IG_VERIFY_TOKEN && safeEqual(token, META_IG_VERIFY_TOKEN)) {
+    return new Response(challenge, { status: 200, headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' } });
+  }
+  return json(403, { error: 'Webhook verification failed.', code: 'VERIFY_FAILED' });
+}
+
+async function fetchInstagramProfile(igsid: string): Promise<{ username: string; name: string }> {
+  if (!META_IG_TOKEN) return { username: '', name: '' };
+  try {
+    const res = await fetch(`${META_GRAPH_ORIGIN}/${META_GRAPH_VERSION}/${encodeURIComponent(igsid)}?fields=username,name`, {
+      headers: { Authorization: `Bearer ${META_IG_TOKEN}` },
+      signal: timeoutSignal(8000),
+    });
+    if (!res.ok) return { username: '', name: '' };
+    const data = (await res.json()) as { username?: string; name?: string };
+    return {
+      username: cleanText(data.username, 80).replace(/[^A-Za-z0-9._]/g, ''),
+      name: cleanText(data.name, 120),
+    };
+  } catch {
+    return { username: '', name: '' };
+  }
+}
+
+function instagramTemplateReply(language: string, serviceName: string): string {
+  const svc = cleanText(serviceName, 120);
+  if (language === 'ar') return `مرحباً، شكراً على رسالتك. وصلتنا معلوماتك${svc ? ` بخصوص ${svc}` : ''} وسنرد عليك في أقرب وقت.`;
+  if (language === 'fr') return `Bonjour, merci pour votre message. Nous avons bien reçu votre demande${svc ? ` concernant ${svc}` : ''} et nous vous répondrons rapidement.`;
+  return `Hello, thank you for your message. We received your request${svc ? ` about ${svc}` : ''} and will reply shortly.`;
+}
+
+async function sendInstagramViaApi(igsid: string, text: string): Promise<{ ok: boolean; messageId?: string; error?: string }> {
+  if (!META_IG_TOKEN || !META_IG_ACCOUNT_ID) {
+    return { ok: false, error: 'Instagram is not configured. Add META_INSTAGRAM_ACCESS_TOKEN and META_INSTAGRAM_ACCOUNT_ID to the Supabase Edge Function secrets.' };
+  }
+  try {
+    const res = await fetch(`${META_GRAPH_ORIGIN}/${META_GRAPH_VERSION}/${encodeURIComponent(META_IG_ACCOUNT_ID)}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${META_IG_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: igsid }, message: { text: text.slice(0, 950) } }),
+      signal: timeoutSignal(15000),
+    });
+    const data = (await res.json().catch(() => ({}))) as { message_id?: string; error?: { message?: string } };
+    if (!res.ok) {
+      return { ok: false, error: cleanText(data.error?.message, 300) || `Instagram API returned ${res.status}.` };
+    }
+    return { ok: true, messageId: cleanText(data.message_id, 120) };
+  } catch {
+    return { ok: false, error: 'Could not reach the Instagram API. Try again in a minute.' };
+  }
+}
+
+async function resolveInstagramWorkspaceId(recipientId: string): Promise<string | null> {
+  if (META_IG_WORKSPACE_ID) return META_IG_WORKSPACE_ID;
+  if (recipientId) {
+    const rows = await serviceJson<{ workspace_id: string }[]>(
+      `integrations?select=workspace_id&provider=eq.instagram&config->>ig_user_id=eq.${encodeURIComponent(recipientId)}&limit=1`,
+    );
+    if (rows?.[0]?.workspace_id) return rows[0].workspace_id;
+  }
+  const workspaces = await serviceJson<{ id: string }[]>('workspaces?select=id&limit=2');
+  if (workspaces?.length === 1) return workspaces[0].id;
+  return null;
+}
+
+interface InstagramWebhookPayload {
+  object?: string;
+  entry?: {
+    id?: string;
+    messaging?: {
+      sender?: { id?: string };
+      recipient?: { id?: string };
+      message?: { mid?: string; text?: string; is_echo?: boolean };
+    }[];
+  }[];
+}
+
+async function processInstagramMessage(
+  workspaceId: string,
+  senderId: string,
+  text: string,
+  mid: string,
+): Promise<void> {
+  if (mid) {
+    const dup = await serviceJson<{ id: string }[]>(
+      `instagram_messages?select=id&meta_message_id=eq.${encodeURIComponent(mid)}&limit=1`,
+    );
+    if (dup && dup.length > 0) return;
+  }
+
+  let conv = (
+    await serviceJson<{ id: string; lead_id: string | null; username: string }[]>(
+      `instagram_conversations?select=id,lead_id,username&workspace_id=eq.${workspaceId}&igsid=eq.${encodeURIComponent(senderId)}&limit=1`,
+    )
+  )?.[0];
+  let leadId = conv?.lead_id ?? null;
+  let username = conv?.username ?? '';
+  let profileName = '';
+  if (!username || !leadId) {
+    const profile = await fetchInstagramProfile(senderId);
+    if (profile.username) username = profile.username;
+    if (profile.name) profileName = profile.name;
+  }
+
+  if (!leadId && username) {
+    const matches = await serviceJson<{ id: string }[]>(
+      `leads?select=id&workspace_id=eq.${workspaceId}&instagram_url=ilike.*${encodeURIComponent(username)}*&limit=1`,
+    );
+    if (matches?.[0]?.id) leadId = matches[0].id;
+  }
+
+  if (!leadId) {
+    const instaUrl = username ? `https://www.instagram.com/${username}/` : null;
+    const businessName = (profileName || (username ? `@${username}` : `Instagram user ${senderId.slice(-6)}`)).slice(0, 200);
+    const created = await serviceInsert<{ id: string }[]>('leads', {
+      workspace_id: workspaceId,
+      business_name: businessName,
+      category: 'Instagram contact',
+      instagram_url: instaUrl,
+      source_url: instaUrl,
+      verification_status: 'partial',
+      status: 'new',
+      notes: 'Contact from a real inbound Instagram direct message.',
+    });
+    leadId = created?.[0]?.id ?? null;
+  }
+  if (!leadId) return;
+
+  const nowIso = new Date().toISOString();
+  if (!conv) {
+    const createdConv = await serviceInsert<{ id: string }[]>('instagram_conversations', {
+      workspace_id: workspaceId,
+      lead_id: leadId,
+      igsid: senderId,
+      username,
+      last_message_at: nowIso,
+      last_inbound_at: nowIso,
+    });
+    conv = createdConv?.[0] ? { id: createdConv[0].id, lead_id: leadId, username } : undefined;
+  }
+  if (!conv) return;
+
+  await serviceRest(`instagram_conversations?id=eq.${conv.id}`, {
+    method: 'PATCH',
+    headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ lead_id: leadId, username, last_message_at: nowIso, last_inbound_at: nowIso }),
+  });
+
+  await serviceInsert('instagram_messages', {
+    workspace_id: workspaceId,
+    conversation_id: conv.id,
+    direction: 'in',
+    body: text,
+    meta_message_id: mid || null,
+    status: 'received',
+  });
+  await serviceInsert('lead_activities', {
+    workspace_id: workspaceId,
+    lead_id: leadId,
+    activity_type: 'instagram_message',
+    description: `Instagram message received: ${text.slice(0, 300)}`,
+    metadata: { conversation_id: conv.id },
+  });
+
+  const lead = (
+    await serviceJson<Record<string, unknown>[]>(
+      `leads?select=id,business_name,category,city,country,website,instagram_url,opted_out&id=eq.${leadId}&limit=1`,
+    )
+  )?.[0];
+  if (!lead || lead.opted_out === true) return;
+
+  const settings = (
+    await serviceJson<{ ai_enabled: boolean }[]>(
+      `automation_settings?select=ai_enabled&workspace_id=eq.${workspaceId}&limit=1`,
+    )
+  )?.[0];
+  const service = (
+    await serviceJson<{ name: string; description: string; language: string; tone: string }[]>(
+      `services?select=name,description,language,tone&workspace_id=eq.${workspaceId}&order=created_at.asc&limit=1`,
+    )
+  )?.[0];
+  const language = ['en', 'fr', 'ar'].includes(service?.language ?? '') ? (service?.language as string) : 'en';
+  let draft = instagramTemplateReply(language, service?.name ?? '');
+  let generatedBy: 'ai' | 'template' = 'template';
+
+  if (settings?.ai_enabled !== false && OPENROUTER_KEYS.length > 0) {
+    const outcome = await runAiTask('suggest_reply', {
+      lead,
+      response_type: 'more_info',
+      response_content: text,
+      service_name: service?.name ?? '',
+      language,
+      tone: service?.tone ?? 'professional',
+    });
+    if (outcome.ok) {
+      const reply = cleanText(outcome.data.reply, 1500);
+      if (reply) {
+        draft = reply;
+        generatedBy = 'ai';
+      }
+    }
+  }
+
+  const message = await serviceInsert<{ id: string }[]>('outreach_messages', {
+    workspace_id: workspaceId,
+    lead_id: leadId,
+    channel: 'instagram',
+    language,
+    tone: service?.tone ?? 'professional',
+    subject: '',
+    body: draft.slice(0, 1800),
+    status: 'pending_approval',
+    generated_by: generatedBy,
+  });
+
+  await serviceInsert('customer_responses', {
+    workspace_id: workspaceId,
+    lead_id: leadId,
+    message_id: message?.[0]?.id ?? null,
+    response_type: 'more_info',
+    content: text.slice(0, 2000),
+    suggested_reply: draft.slice(0, 4000),
+    received_at: nowIso,
+  });
+}
+
+async function handleInstagramWebhook(req: Request, rawBody: string, body: Record<string, unknown>): Promise<Response> {
+  if (!META_APP_SECRET) {
+    return json(503, { error: 'Instagram webhook is not configured: add META_APP_SECRET.', code: 'INSTAGRAM_NOT_CONFIGURED' });
+  }
+  const signature = (req.headers.get('x-hub-signature-256') ?? '').toLowerCase();
+  const expected = `sha256=${await hmacSha256Hex(META_APP_SECRET, rawBody)}`;
+  if (!signature || !safeEqual(signature, expected)) {
+    return json(401, { error: 'Invalid webhook signature.', code: 'INVALID_SIGNATURE' });
+  }
+
+  const payload = body as unknown as InstagramWebhookPayload;
+  if (payload.object && payload.object !== 'instagram') return json(200, { ok: true, ignored: true });
+  let processed = 0;
+  for (const entry of payload.entry ?? []) {
+    for (const item of entry.messaging ?? []) {
+      const msg = item.message;
+      if (!msg || msg.is_echo) continue;
+      const senderId = cleanText(item.sender?.id, 64);
+      const recipientId = cleanText(item.recipient?.id, 64);
+      const text = cleanText(msg.text, 2000);
+      if (!senderId || !text) continue;
+      const workspaceId = await resolveInstagramWorkspaceId(recipientId);
+      if (!workspaceId) continue;
+      await processInstagramMessage(workspaceId, senderId, text, cleanText(msg.mid, 120));
+      processed += 1;
+    }
+  }
+  return json(200, { ok: true, processed });
+}
+
 // ---------- Request handling ----------
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method === 'GET') {
+    const url = new URL(req.url);
+    if (url.searchParams.has('hub.mode')) return handleInstagramVerify(url);
+    return json(405, { error: 'Method not allowed.', code: 'METHOD_NOT_ALLOWED' });
+  }
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed.', code: 'METHOD_NOT_ALLOWED' });
-
-  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
-  const user = await getUser(token);
-  if (!user) return json(401, { error: 'Please sign in again.', code: 'NOT_AUTHENTICATED' });
 
   const rawBody = await req.text();
   if (rawBody.length > MAX_BODY_BYTES) {
@@ -851,6 +1188,15 @@ Deno.serve(async (req: Request) => {
   } catch {
     return json(400, { error: 'Invalid JSON request.', code: 'INVALID_JSON' });
   }
+
+  // Meta Instagram webhook (no Supabase JWT; verified with the Meta app secret).
+  if (body.action === 'instagram_webhook' || body.object === 'instagram') {
+    return handleInstagramWebhook(req, rawBody, body);
+  }
+
+  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
+  const user = await getUser(token);
+  if (!user) return json(401, { error: 'Please sign in again.', code: 'NOT_AUTHENTICATED' });
 
   const action = cleanText(body.action, 40);
   const workspaceId = cleanText(body.workspace_id, 64);
@@ -866,6 +1212,7 @@ Deno.serve(async (req: Request) => {
         ? `AI provider is configured with ${OPENROUTER_KEYS.length} OpenRouter key${OPENROUTER_KEYS.length === 1 ? '' : 's'} and ${MODEL_LIST.length} free model${MODEL_LIST.length === 1 ? '' : 's'}, with automatic key and model fallback.`
         : 'AI provider is not configured. Add OPENROUTER_API_KEY to the Supabase Edge Function secrets. The app will use clearly labelled rule-based draft templates until then.',
       limits,
+      instagram: instagramStatus(),
     });
   }
 
@@ -910,6 +1257,122 @@ Deno.serve(async (req: Request) => {
       latency_ms: latency,
     });
     return json(200, { ok: true, ...result.data });
+  }
+
+  if (action === 'send_instagram_message') {
+    const messageId = cleanText(body.message_id, 64);
+    if (!messageId) return json(400, { error: 'message_id is required.', code: 'VALIDATION_ERROR' });
+    const ig = instagramStatus();
+    if (!ig.can_send) {
+      return json(503, {
+        error: 'Instagram sending is not configured. Add META_INSTAGRAM_ACCESS_TOKEN and META_INSTAGRAM_ACCOUNT_ID to the Supabase Edge Function secrets.',
+        code: 'INSTAGRAM_NOT_CONFIGURED',
+      });
+    }
+    const msgRows = await restJson<{
+      id: string;
+      workspace_id: string;
+      lead_id: string;
+      channel: string;
+      body: string;
+      status: string;
+    }[]>(
+      `outreach_messages?select=id,workspace_id,lead_id,channel,body,status&id=eq.${encodeURIComponent(messageId)}&workspace_id=eq.${encodeURIComponent(workspaceId)}&limit=1`,
+      token,
+    );
+    const msg = msgRows?.[0];
+    if (!msg) return json(404, { error: 'Message not found.', code: 'NOT_FOUND' });
+    if (msg.channel !== 'instagram') {
+      return json(400, { error: 'This message is not an Instagram message.', code: 'VALIDATION_ERROR' });
+    }
+    if (msg.status !== 'approved') {
+      return json(400, { error: 'Approve the message in the Approval Center before sending.', code: 'NOT_APPROVED' });
+    }
+    const approvalRows = await restJson<{ status: string }[]>(
+      `approvals?select=status&message_id=eq.${encodeURIComponent(messageId)}&workspace_id=eq.${encodeURIComponent(workspaceId)}&limit=1`,
+      token,
+    );
+    if (approvalRows?.[0]?.status !== 'approved') {
+      return json(400, { error: 'The approval record is not approved yet.', code: 'NOT_APPROVED' });
+    }
+    const leadRows = await restJson<{ id: string; business_name: string; opted_out: boolean }[]>(
+      `leads?select=id,business_name,opted_out&id=eq.${encodeURIComponent(msg.lead_id)}&workspace_id=eq.${encodeURIComponent(workspaceId)}&limit=1`,
+      token,
+    );
+    const lead = leadRows?.[0];
+    if (!lead) return json(404, { error: 'Lead not found.', code: 'NOT_FOUND' });
+    if (lead.opted_out) return json(403, { error: 'This lead opted out. No message can be sent.', code: 'OPTED_OUT' });
+
+    const convRows = await restJson<{ id: string; igsid: string; username: string; last_inbound_at: string | null }[]>(
+      `instagram_conversations?select=id,igsid,username,last_inbound_at&workspace_id=eq.${encodeURIComponent(workspaceId)}&lead_id=eq.${encodeURIComponent(msg.lead_id)}&order=last_inbound_at.desc&limit=1`,
+      token,
+    );
+    const conv = convRows?.[0];
+    const lastInbound = conv?.last_inbound_at ? new Date(conv.last_inbound_at).getTime() : 0;
+    if (!conv || !lastInbound || Date.now() - lastInbound > INSTAGRAM_WINDOW_MS) {
+      return json(400, {
+        error: 'Instagram only allows API replies within 24 hours of the client\'s last message. This lead has no active Instagram conversation. Use Copy + Open Instagram to contact them manually.',
+        code: 'NO_ACTIVE_CONVERSATION',
+      });
+    }
+
+    const sent = await sendInstagramViaApi(conv.igsid, msg.body);
+    if (!sent.ok) {
+      await logUsage(token, {
+        workspace_id: workspaceId,
+        user_id: user.id,
+        task: 'instagram_send',
+        model: 'instagram',
+        status: 'error',
+        error: sent.error ?? 'Instagram send failed',
+      });
+      return json(502, { error: sent.error ?? 'Instagram send failed.', code: 'INSTAGRAM_SEND_FAILED' });
+    }
+
+    const sentAt = new Date().toISOString();
+    const updateRes = await rest(`outreach_messages?id=eq.${encodeURIComponent(messageId)}&workspace_id=eq.${encodeURIComponent(workspaceId)}`, token, {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        status: 'sent',
+        sent_at: sentAt,
+        sent_by: user.id,
+        send_notes: `Sent automatically via Instagram${conv.username ? ` to @${conv.username}` : ''}.`,
+      }),
+    });
+    if (!updateRes.ok) {
+      return json(500, { error: 'Instagram accepted the message, but the app could not record it as sent. Refresh and check the message status.', code: 'RECORD_FAILED' });
+    }
+    await rest(
+      `leads?id=eq.${encodeURIComponent(msg.lead_id)}&workspace_id=eq.${encodeURIComponent(workspaceId)}&status=in.(new,analyzed,qualified,offer_prepared,awaiting_approval,approved)`,
+      token,
+      { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'contacted' }) },
+    );
+    await rest('instagram_messages', token, {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        workspace_id: workspaceId,
+        conversation_id: conv.id,
+        direction: 'out',
+        body: msg.body.slice(0, 2000),
+        meta_message_id: sent.messageId ?? null,
+        status: 'sent',
+      }),
+    });
+    await logUsage(token, {
+      workspace_id: workspaceId,
+      user_id: user.id,
+      task: 'instagram_send',
+      model: 'instagram',
+      status: 'success',
+    });
+    return json(200, {
+      ok: true,
+      sent: true,
+      message_id: messageId,
+      recipient: conv.username ? `@${conv.username}` : 'Instagram contact',
+    });
   }
 
   if (!['analyze_lead', 'generate_offer', 'generate_message', 'suggest_reply', 'draft_follow_up'].includes(action)) {

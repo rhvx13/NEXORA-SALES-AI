@@ -17,6 +17,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
 import { errorMessage, validateMessageInput } from '../lib/validation';
+import { fetchAiStatus, sendInstagramMessage, type InstagramStatus } from '../lib/ai';
 import { formatDate, formatDateTime } from '../lib/format';
 import { logAudit, logClientActivity } from '../lib/audit';
 import {
@@ -93,6 +94,7 @@ export default function Approvals() {
   const [editBody, setEditBody] = useState('');
   const [editChannel, setEditChannel] = useState<MessageChannel>('email');
   const [editDate, setEditDate] = useState('');
+  const [instagram, setInstagram] = useState<InstagramStatus | null>(null);
 
   const load = useCallback(async () => {
     if (!workspace) return;
@@ -110,6 +112,12 @@ export default function Approvals() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    fetchAiStatus()
+      .then((res) => setInstagram(res.ok ? res.data?.instagram ?? null : null))
+      .catch(() => setInstagram(null));
+  }, []);
 
   const normalized = useMemo(
     () =>
@@ -215,6 +223,23 @@ export default function Approvals() {
     }
   };
 
+  const sendViaInstagram = async (m: RawMessage) => {
+    if (!workspace) return;
+    setBusyId(m.id);
+    try {
+      const res = await sendInstagramMessage(workspace.id, m.id);
+      if (!res.ok) throw new Error(res.error || 'Instagram send failed.');
+      await logAudit(workspace.id, 'message.sent_instagram', 'message', m.id, { lead_id: m.lead_id });
+      await logClientActivity(workspace.id, m.lead_id, 'sent', 'Message sent automatically via Instagram after approval.');
+      toast(`Message sent via Instagram${res.data?.recipient ? ` to ${res.data.recipient}` : ''}.`);
+      await load();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const markAsSent = async () => {
     if (!confirmSend || !workspace || !user) return;
     setBusyId(confirmSend.id);
@@ -259,9 +284,16 @@ export default function Approvals() {
         }
       />
 
-      <Notice tone="info">
-        <strong>No external sending integration is configured.</strong> After you approve a message, copy it, open the channel (email, WhatsApp, Instagram or Facebook), send it yourself, then click <em>Mark as manually sent</em>. The app records a send only after you confirm it.
-      </Notice>
+      {instagram?.can_send ? (
+        <Notice tone={instagram.configured ? 'success' : 'warning'}>
+          <strong>{instagram.configured ? 'Instagram is connected.' : 'Instagram sending is configured; the webhook is not complete yet.'}</strong>{' '}
+          After you approve an Instagram message, you can click <em>Send via Instagram</em> when the client sent you a DM in the last {instagram.window_hours} hours. For other channels and first contact, copy the message, send it yourself, then click <em>Mark as manually sent</em>. Nothing is sent without your approval.
+        </Notice>
+      ) : (
+        <Notice tone="info">
+          <strong>No external sending integration is configured.</strong> After you approve a message, copy it, open the channel (email, WhatsApp, Instagram or Facebook), send it yourself, then click <em>Mark as manually sent</em>. The app records a send only after you confirm it.
+        </Notice>
+      )}
 
       {error ? <Notice tone="danger">{error}</Notice> : null}
 
@@ -354,17 +386,36 @@ export default function Approvals() {
                 {['approved', 'sent', 'manual_sent'].includes(m.status) ? (
                   <div className="send-box">
                     <div className="card-head">
-                      <h3>{m.status === 'approved' ? 'Approved — ready to send manually' : 'Sending confirmed'}</h3>
-                      {m.status === 'approved' ? <Badge tone="primary">Awaiting manual send</Badge> : <Badge tone="success">Sent {formatDateTime(m.sent_at)}</Badge>}
+                      <h3>
+                        {m.status === 'approved'
+                          ? m.channel === 'instagram' && instagram?.can_send
+                            ? 'Approved — ready to send'
+                            : 'Approved — ready to send manually'
+                          : 'Sending confirmed'}
+                      </h3>
+                      {m.status === 'approved' ? (
+                        <Badge tone="primary">
+                          {m.channel === 'instagram' && instagram?.can_send ? 'Send via Instagram or manually' : 'Awaiting manual send'}
+                        </Badge>
+                      ) : (
+                        <Badge tone="success">Sent {formatDateTime(m.sent_at)}</Badge>
+                      )}
                     </div>
                     {m.status === 'approved' ? (
                       <>
                         <p className="muted small">
-                          {href
-                            ? 'Copy the message, open the channel, send it yourself, then confirm below.'
-                            : 'No public contact detail is stored for this channel. You can still copy the message and send it through another channel you already use.'}
+                          {m.channel === 'instagram' && instagram?.can_send
+                            ? 'Send automatically through Instagram if the client messaged you in the last 24 hours. Otherwise copy the message and send it manually.'
+                            : href
+                              ? 'Copy the message, open the channel, send it yourself, then confirm below.'
+                              : 'No public contact detail is stored for this channel. You can still copy the message and send it through another channel you already use.'}
                         </p>
                         <div className="row gap wrap">
+                          {m.channel === 'instagram' && instagram?.can_send ? (
+                            <button type="button" className="btn btn-primary btn-sm" onClick={() => void sendViaInstagram(m)} disabled={busy}>
+                              <Send size={15} /> {busy ? 'Sending…' : 'Send via Instagram'}
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
@@ -393,7 +444,11 @@ export default function Approvals() {
                         </div>
                       </>
                     ) : (
-                      <p className="muted small">Marked as sent by the user{m.send_notes ? ` · ${m.send_notes}` : ''}. No automatic sending happened.</p>
+                      <p className="muted small">
+                        {m.status === 'sent'
+                          ? `Sent automatically via Instagram${m.send_notes ? ` · ${m.send_notes}` : ''}.`
+                          : `Marked as sent by the user${m.send_notes ? ` · ${m.send_notes}` : ''}. No automatic sending happened.`}
+                      </p>
                     )}
                   </div>
                 ) : null}

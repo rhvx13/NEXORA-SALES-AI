@@ -13,12 +13,25 @@ import {
 } from './templates';
 import type { Language, Lead, ResponseType, Tone } from './types';
 
+export interface InstagramStatus {
+  configured: boolean;
+  can_send: boolean;
+  can_receive: boolean;
+  token_set: boolean;
+  account_id_set: boolean;
+  verify_token_set: boolean;
+  app_secret_set: boolean;
+  webhook_url: string;
+  window_hours: number;
+}
+
 export interface AiStatus {
   configured: boolean;
   keys?: number;
   models: string[];
   message: string;
   limits: { perMinute: number; perDay: number; discoveryPerHour: number };
+  instagram?: InstagramStatus;
 }
 
 export type AiAction =
@@ -28,7 +41,8 @@ export type AiAction =
   | 'generate_message'
   | 'suggest_reply'
   | 'draft_follow_up'
-  | 'discover_leads';
+  | 'discover_leads'
+  | 'send_instagram_message';
 
 interface RawAiResponse<T> {
   ok?: boolean;
@@ -41,6 +55,7 @@ interface RawAiResponse<T> {
   keys?: number;
   message?: string;
   limits?: AiStatus['limits'];
+  instagram?: InstagramStatus;
   candidates?: unknown;
   [key: string]: unknown;
 }
@@ -122,10 +137,27 @@ export async function fetchAiStatus(): Promise<AiCallResult<AiStatus>> {
         models: Array.isArray(raw.models) ? raw.models : [],
         message: raw.message || '',
         limits: raw.limits ?? { perMinute: 12, perDay: 60, discoveryPerHour: 12 },
+        instagram: raw.instagram,
       },
     };
   }
   return result;
+}
+
+export interface InstagramSendResult {
+  sent: boolean;
+  message_id: string;
+  recipient?: string;
+}
+
+export async function sendInstagramMessage(
+  workspaceId: string,
+  messageId: string,
+): Promise<AiCallResult<InstagramSendResult>> {
+  return callAi<InstagramSendResult>('send_instagram_message', {
+    workspace_id: workspaceId,
+    message_id: messageId,
+  });
 }
 
 // ---------- Orchestrators with honest rule-based fallback ----------

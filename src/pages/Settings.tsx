@@ -14,7 +14,7 @@ const PROVIDERS = [
   { id: 'openrouter', name: 'OpenRouter (AI drafts)', enables: 'AI lead analysis, offers, messages, replies and follow-ups.', requirement: 'Set one or more OpenRouter keys in Supabase Edge Function secrets (OPENROUTER_API_KEY, OPENROUTER_API_KEY_1, …). Free models only, with automatic key and model fallback.', free: true },
   { id: 'email', name: 'Email sending', enables: 'Automatic email delivery after approval.', requirement: 'Needs an email provider (SMTP or API) connected server-side. Not configured: use Copy + Open email + Mark as manually sent.', free: false },
   { id: 'whatsapp', name: 'WhatsApp Business', enables: 'Automatic WhatsApp delivery after approval.', requirement: 'Needs WhatsApp Business API access from Meta. Not configured: manual workflow only.', free: false },
-  { id: 'instagram', name: 'Instagram messaging', enables: 'Automatic Instagram direct messages after approval.', requirement: 'Needs a Meta app with messaging permissions. Not configured: manual workflow only.', free: false },
+  { id: 'instagram', name: 'Instagram messaging', enables: 'Receive client DMs, prepare an AI reply and send it after your approval.', requirement: 'Official Meta Instagram API with Instagram Login. Add Supabase Edge Function secrets: META_INSTAGRAM_ACCESS_TOKEN, META_INSTAGRAM_ACCOUNT_ID, META_INSTAGRAM_VERIFY_TOKEN, META_APP_SECRET. First contact to a client who never messaged you stays manual because Meta API does not allow it.', free: true },
   { id: 'facebook', name: 'Facebook messaging', enables: 'Automatic Facebook messages after approval.', requirement: 'Needs a Meta app with messaging permissions. Not configured: manual workflow only.', free: false },
 ];
 
@@ -311,7 +311,21 @@ export default function SettingsPage() {
           {PROVIDERS.map((p) => {
             const row = integrationRow(p.id);
             const isAi = p.id === 'openrouter';
-            const connected = isAi ? Boolean(aiStatus?.configured) : row?.status === 'connected';
+            const isInstagram = p.id === 'instagram';
+            const connected = isAi
+              ? Boolean(aiStatus?.configured)
+              : isInstagram
+                ? Boolean(aiStatus?.instagram?.configured)
+                : row?.status === 'connected';
+            const ig = aiStatus?.instagram;
+            const missingIgSecrets = ig
+              ? [
+                  !ig.token_set ? 'META_INSTAGRAM_ACCESS_TOKEN' : '',
+                  !ig.account_id_set ? 'META_INSTAGRAM_ACCOUNT_ID' : '',
+                  !ig.verify_token_set ? 'META_INSTAGRAM_VERIFY_TOKEN' : '',
+                  !ig.app_secret_set ? 'META_APP_SECRET' : '',
+                ].filter(Boolean)
+              : [];
             return (
               <article key={p.id} className="integration-card">
                 <div className="item-head">
@@ -330,7 +344,22 @@ export default function SettingsPage() {
                 {isAi && aiStatus?.keys ? (
                   <p className="muted small">Connected AI keys: {aiStatus.keys}</p>
                 ) : null}
-                {!isAi ? <p className="muted small">Manual workflow available now: copy the approved message, open the channel and mark it as manually sent.</p> : null}
+                {isInstagram && ig ? (
+                  <div className="stack">
+                    <p className="muted small">
+                      {missingIgSecrets.length === 0
+                        ? 'All Instagram secrets are set.'
+                        : `Missing Supabase secrets: ${missingIgSecrets.join(', ')}`}
+                    </p>
+                    <p className="muted small">
+                      Webhook URL for Meta (subscribe to the <code>messages</code> field): <code>{ig.webhook_url}</code>
+                    </p>
+                    <p className="muted small">
+                      The official API sends replies only inside the {ig.window_hours}-hour window after the client sends you a DM. Manual workflow stays available: copy the approved message, open Instagram and mark it as manually sent.
+                    </p>
+                  </div>
+                ) : null}
+                {!isAi && !isInstagram ? <p className="muted small">Manual workflow available now: copy the approved message, open the channel and mark it as manually sent.</p> : null}
               </article>
             );
           })}
