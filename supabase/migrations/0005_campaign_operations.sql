@@ -31,7 +31,7 @@ create trigger trg_campaign_defaults
   before insert or update on public.campaigns
   for each row execute function public.campaign_defaults();
 
-grant execute on function public.campaign_defaults() to authenticated;
+revoke all on function public.campaign_defaults() from public, anon, authenticated;
 
 -- Stop an active campaign when a lead in it opts out.
 create or replace function public.check_campaign_stop()
@@ -54,7 +54,7 @@ create trigger trg_check_campaign_stop
   before insert or update of opted_out on public.leads
   for each row execute function public.check_campaign_stop();
 
-grant execute on function public.check_campaign_stop() to authenticated;
+revoke all on function public.check_campaign_stop() from public, anon, authenticated;
 
 -- Pause an active campaign when a lead in it is archived.
 create or replace function public.pause_campaign_on_closed_lead()
@@ -77,4 +77,4 @@ create trigger trg_pause_campaign_on_closed_lead
   before update of status on public.leads
   for each row execute function public.pause_campaign_on_closed_lead();
 
-grant execute on function public.pause_campaign_on_closed_lead() to authenticated;
+revoke all on function public.pause_campaign_on_closed_lead() from public, anon, authenticated;
