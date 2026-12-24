@@ -41,7 +41,9 @@ const MODEL_LIST = FREE_MODEL_CANDIDATES.length > 0 ? FREE_MODEL_CANDIDATES : DE
 const RATE_PER_MIN = Number(Deno.env.get('AI_RATE_LIMIT_PER_MIN') ?? '12');
 const DEFAULT_DAILY_LIMIT = Number(Deno.env.get('AI_DAILY_LIMIT') ?? '60');
 const DISCOVERY_PER_HOUR = Number(Deno.env.get('DISCOVERY_RATE_LIMIT_PER_HOUR') ?? '12');
-const AI_TIMEOUT_MS = 25000;
+const AI_TIMEOUT_MS = 15000;
+const AI_TOTAL_BUDGET_MS = 30000;
+let keyCursor = 0;
 const MAX_BODY_BYTES = 24000;
 
 const CORS = {
@@ -404,12 +406,24 @@ async function runAiTask(
   let lastCode = 'MODEL_UNAVAILABLE';
   let lastError = 'No free AI model is available right now.';
   let authError = '';
+  const deadline = Date.now() + AI_TOTAL_BUDGET_MS;
+  const deadKeys = new Set<string>();
+  const offset = OPENROUTER_KEYS.length > 0 ? keyCursor % OPENROUTER_KEYS.length : 0;
+  keyCursor += 1;
+  const orderedKeys = [...OPENROUTER_KEYS.slice(offset), ...OPENROUTER_KEYS.slice(0, offset)];
 
-  for (const model of MODEL_LIST) {
+  models: for (const model of MODEL_LIST) {
     lastModel = model;
-    for (const key of OPENROUTER_KEYS) {
+    for (const key of orderedKeys) {
+      if (deadKeys.has(key)) continue;
+      const remaining = deadline - Date.now();
+      if (remaining < 4000) {
+        lastCode = 'AI_TIMEOUT';
+        lastError = 'The AI request ran out of time.';
+        break models;
+      }
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), Math.min(AI_TIMEOUT_MS, remaining));
       try {
         const res = await fetch(OPENROUTER_URL, {
           method: 'POST',
@@ -439,6 +453,7 @@ async function runAiTask(
         }
         if (res.status === 401 || res.status === 403) {
           authError = 'An AI provider key was rejected.';
+          deadKeys.add(key);
           lastCode = 'AI_AUTH_ERROR';
           lastError = 'The AI provider key was rejected.';
           continue;
@@ -446,6 +461,7 @@ async function runAiTask(
         if (!res.ok) {
           const providerError = cleanText((body.error as Record<string, unknown> | undefined)?.message ?? body.error, 300);
           if (res.status === 429) {
+            deadKeys.add(key);
             lastCode = 'MODEL_BUSY';
             lastError = providerError || 'Model is busy.';
             continue;
@@ -496,7 +512,7 @@ async function runAiTask(
     }
   }
 
-  const allKeysRejected = Boolean(authError) && lastCode === 'AI_AUTH_ERROR';
+  const allKeysRejected = Boolean(authError) && (lastCode === 'AI_AUTH_ERROR' || deadKeys.size >= OPENROUTER_KEYS.length);
   return {
     ok: false,
     code: allKeysRejected ? 'AI_AUTH_ERROR' : lastCode,
