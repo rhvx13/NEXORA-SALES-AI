@@ -326,6 +326,7 @@ export default function Discovery() {
                           <div className="candidate-title">
                             <strong>{lead.business_name}</strong>
                             <Badge tone="neutral">{lead.category}</Badge>
+                            <Badge tone="warning">Unverified</Badge>
                             <ScorePill score={lead.quality_score} size="sm" />
                           </div>
                           <p className="muted small">
