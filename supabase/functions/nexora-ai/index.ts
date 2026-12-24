@@ -7,7 +7,19 @@
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SUPABASE_ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY') ?? '';
-const OPENROUTER_API_KEY = (Deno.env.get('OPENROUTER_API_KEY') ?? '').trim();
+// Support one or several OpenRouter keys (OPENROUTER_API_KEY, OPENROUTER_API_KEY_1..20).
+// If one key is rejected or rate-limited, the next key is tried automatically.
+function loadOpenRouterKeys(): string[] {
+  const keys: string[] = [];
+  const add = (value: string | undefined) => {
+    const key = (value ?? '').trim();
+    if (key && !keys.includes(key)) keys.push(key);
+  };
+  add(Deno.env.get('OPENROUTER_API_KEY'));
+  for (let i = 1; i <= 20; i += 1) add(Deno.env.get(`OPENROUTER_API_KEY_${i}`));
+  return keys;
+}
+const OPENROUTER_KEYS = loadOpenRouterKeys();
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const DEFAULT_MODELS = [
   'google/gemma-4-31b-it:free',
@@ -391,99 +403,107 @@ async function runAiTask(
   let lastModel = '';
   let lastCode = 'MODEL_UNAVAILABLE';
   let lastError = 'No free AI model is available right now.';
+  let authError = '';
 
   for (const model of MODEL_LIST) {
     lastModel = model;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
-    try {
-      const res = await fetch(OPENROUTER_URL, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          Authorization: `Bearer ${OPENROUTER_API_KEY}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': 'https://rhvx13.github.io/RUVANTIR-SALES-AI/',
-          'X-Title': 'RUVANTIR SALES AI',
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: userContent },
-          ],
-          temperature: 0.4,
-          max_tokens: maxTokens,
-        }),
-      });
-      const text = await res.text();
-      let body: Record<string, unknown> = {};
+    for (const key of OPENROUTER_KEYS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
       try {
-        body = JSON.parse(text);
-      } catch {
-        body = {};
-      }
-      if (res.status === 401 || res.status === 403) {
-        return {
-          ok: false,
-          code: 'AI_AUTH_ERROR',
-          error: 'The AI provider key was rejected. Check the OPENROUTER_API_KEY secret.',
-          httpStatus: 502,
-          model,
-        };
-      }
-      if (!res.ok) {
-        const providerError = cleanText((body.error as Record<string, unknown> | undefined)?.message ?? body.error, 300);
-        if (res.status === 429 || res.status === 404 || res.status >= 500 || res.status === 400) {
-          lastCode = res.status === 429 ? 'MODEL_BUSY' : 'MODEL_UNAVAILABLE';
-          lastError = providerError || `Model returned ${res.status}.`;
+        const res = await fetch(OPENROUTER_URL, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            Authorization: `Bearer ${key}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': 'https://rhvx13.github.io/RUVANTIR-SALES-AI/',
+            'X-Title': 'RUVANTIR SALES AI',
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: system },
+              { role: 'user', content: userContent },
+            ],
+            temperature: 0.4,
+            max_tokens: maxTokens,
+          }),
+        });
+        const text = await res.text();
+        let body: Record<string, unknown> = {};
+        try {
+          body = JSON.parse(text);
+        } catch {
+          body = {};
+        }
+        if (res.status === 401 || res.status === 403) {
+          authError = 'An AI provider key was rejected.';
+          lastCode = 'AI_AUTH_ERROR';
+          lastError = 'The AI provider key was rejected.';
           continue;
         }
+        if (!res.ok) {
+          const providerError = cleanText((body.error as Record<string, unknown> | undefined)?.message ?? body.error, 300);
+          if (res.status === 429) {
+            lastCode = 'MODEL_BUSY';
+            lastError = providerError || 'Model is busy.';
+            continue;
+          }
+          if (res.status === 404 || res.status >= 500 || res.status === 400) {
+            lastCode = 'MODEL_UNAVAILABLE';
+            lastError = providerError || `Model returned ${res.status}.`;
+            break;
+          }
+          return {
+            ok: false,
+            code: 'AI_PROVIDER_ERROR',
+            error: providerError || `AI provider error (${res.status}).`,
+            httpStatus: 502,
+            model,
+          };
+        }
+        if (body.error) {
+          lastCode = 'MODEL_UNAVAILABLE';
+          lastError = cleanText((body.error as Record<string, unknown>).message ?? body.error, 300);
+          break;
+        }
+        const choices = body.choices as { message?: { content?: string } }[] | undefined;
+        const content = choices?.[0]?.message?.content ?? '';
+        const parsed = parseAiJson(content);
+        const normalised = normalizeAiData(action, parsed);
+        if (!normalised) {
+          lastCode = 'INVALID_AI_RESPONSE';
+          lastError = 'The AI model returned an invalid response.';
+          continue;
+        }
+        const usage = (body.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number };
         return {
-          ok: false,
-          code: 'AI_PROVIDER_ERROR',
-          error: providerError || `AI provider error (${res.status}).`,
-          httpStatus: 502,
+          ok: true,
+          data: normalised,
           model,
+          promptTokens: Number(usage.prompt_tokens ?? 0) || 0,
+          completionTokens: Number(usage.completion_tokens ?? 0) || 0,
         };
-      }
-      if (body.error) {
-        lastCode = 'MODEL_UNAVAILABLE';
-        lastError = cleanText((body.error as Record<string, unknown>).message ?? body.error, 300);
+      } catch (err) {
+        const isTimeout = err instanceof Error && err.name === 'AbortError';
+        lastCode = isTimeout ? 'AI_TIMEOUT' : 'MODEL_UNAVAILABLE';
+        lastError = isTimeout ? 'The AI model timed out.' : 'Could not reach the AI provider.';
         continue;
+      } finally {
+        clearTimeout(timer);
       }
-      const choices = body.choices as { message?: { content?: string } }[] | undefined;
-      const content = choices?.[0]?.message?.content ?? '';
-      const parsed = parseAiJson(content);
-      const normalised = normalizeAiData(action, parsed);
-      if (!normalised) {
-        lastCode = 'INVALID_AI_RESPONSE';
-        lastError = 'The AI model returned an invalid response.';
-        continue;
-      }
-      const usage = (body.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number };
-      return {
-        ok: true,
-        data: normalised,
-        model,
-        promptTokens: Number(usage.prompt_tokens ?? 0) || 0,
-        completionTokens: Number(usage.completion_tokens ?? 0) || 0,
-      };
-    } catch (err) {
-      const isTimeout = err instanceof Error && err.name === 'AbortError';
-      lastCode = isTimeout ? 'AI_TIMEOUT' : 'MODEL_UNAVAILABLE';
-      lastError = isTimeout ? 'The AI model timed out.' : 'Could not reach the AI provider.';
-      continue;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
+  const allKeysRejected = Boolean(authError) && lastCode === 'AI_AUTH_ERROR';
   return {
     ok: false,
-    code: lastCode,
-    error: `${lastError} No free AI model completed the request.`,
-    httpStatus: lastCode === 'INVALID_AI_RESPONSE' ? 502 : 503,
+    code: allKeysRejected ? 'AI_AUTH_ERROR' : lastCode,
+    error: allKeysRejected
+      ? 'All configured AI provider keys were rejected. Check the OpenRouter keys in Supabase secrets.'
+      : `${lastError} No free AI model completed the request.`,
+    httpStatus: allKeysRejected ? 502 : lastCode === 'INVALID_AI_RESPONSE' ? 502 : 503,
     model: lastModel,
   };
 }
@@ -812,10 +832,11 @@ Deno.serve(async (req: Request) => {
   if (action === 'status') {
     return json(200, {
       ok: true,
-      configured: Boolean(OPENROUTER_API_KEY),
+      configured: OPENROUTER_KEYS.length > 0,
+      keys: OPENROUTER_KEYS.length,
       models: MODEL_LIST,
-      message: OPENROUTER_API_KEY
-        ? 'AI provider is configured with free OpenRouter models and automatic fallback.'
+      message: OPENROUTER_KEYS.length > 0
+        ? `AI provider is configured with ${OPENROUTER_KEYS.length} OpenRouter key${OPENROUTER_KEYS.length === 1 ? '' : 's'} and ${MODEL_LIST.length} free model${MODEL_LIST.length === 1 ? '' : 's'}, with automatic key and model fallback.`
         : 'AI provider is not configured. Add OPENROUTER_API_KEY to the Supabase Edge Function secrets. The app will use clearly labelled rule-based draft templates until then.',
       limits,
     });
@@ -918,7 +939,7 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  if (!OPENROUTER_API_KEY) {
+  if (OPENROUTER_KEYS.length === 0) {
     await logUsage(token, {
       workspace_id: workspaceId,
       user_id: user.id,

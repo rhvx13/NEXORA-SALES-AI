@@ -15,6 +15,7 @@ import type { Language, Lead, ResponseType, Tone } from './types';
 
 export interface AiStatus {
   configured: boolean;
+  keys?: number;
   models: string[];
   message: string;
   limits: { perMinute: number; perDay: number; discoveryPerHour: number };
@@ -37,6 +38,7 @@ interface RawAiResponse<T> {
   model?: string;
   configured?: boolean;
   models?: string[];
+  keys?: number;
   message?: string;
   limits?: AiStatus['limits'];
   candidates?: unknown;
@@ -116,6 +118,7 @@ export async function fetchAiStatus(): Promise<AiCallResult<AiStatus>> {
       ...result,
       data: {
         configured: Boolean(raw.configured),
+        keys: typeof raw.keys === 'number' ? raw.keys : undefined,
         models: Array.isArray(raw.models) ? raw.models : [],
         message: raw.message || '',
         limits: raw.limits ?? { perMinute: 12, perDay: 60, discoveryPerHour: 12 },
@@ -136,7 +139,7 @@ export interface GenerationResult<T> {
 
 function fallbackNotice(result: AiCallResult<unknown>): string {
   if (result.code === 'AI_NOT_CONFIGURED') {
-    return 'AI provider is not configured, so this draft was created with rule-based templates. Add OPENROUTER_API_KEY to the Supabase project secrets to enable AI.';
+    return 'AI provider is not configured, so this draft was created with rule-based templates. Add an OpenRouter key (OPENROUTER_API_KEY) to the Supabase project secrets to enable AI.';
   }
   if (result.code === 'RATE_LIMITED') return `${result.error} A rule-based draft was created instead.`;
   return `AI is unavailable (${result.error}) A rule-based draft was created instead.`;

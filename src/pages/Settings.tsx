@@ -11,7 +11,7 @@ import { LANGUAGES, type AiUsageLog, type Integration, type Language } from '../
 import { Badge, Field, Notice, PageHeader, Spinner } from '../components/ui';
 
 const PROVIDERS = [
-  { id: 'openrouter', name: 'OpenRouter (AI drafts)', enables: 'AI lead analysis, offers, messages, replies and follow-ups.', requirement: 'Set OPENROUTER_API_KEY in Supabase Edge Function secrets. Free models only, with automatic fallback.', free: true },
+  { id: 'openrouter', name: 'OpenRouter (AI drafts)', enables: 'AI lead analysis, offers, messages, replies and follow-ups.', requirement: 'Set one or more OpenRouter keys in Supabase Edge Function secrets (OPENROUTER_API_KEY, OPENROUTER_API_KEY_1, …). Free models only, with automatic key and model fallback.', free: true },
   { id: 'email', name: 'Email sending', enables: 'Automatic email delivery after approval.', requirement: 'Needs an email provider (SMTP or API) connected server-side. Not configured: use Copy + Open email + Mark as manually sent.', free: false },
   { id: 'whatsapp', name: 'WhatsApp Business', enables: 'Automatic WhatsApp delivery after approval.', requirement: 'Needs WhatsApp Business API access from Meta. Not configured: manual workflow only.', free: false },
   { id: 'instagram', name: 'Instagram messaging', enables: 'Automatic Instagram direct messages after approval.', requirement: 'Needs a Meta app with messaging permissions. Not configured: manual workflow only.', free: false },
@@ -326,6 +326,9 @@ export default function SettingsPage() {
                 <p className="small">{p.requirement}</p>
                 {isAi && aiStatus?.models?.length ? (
                   <p className="muted small">Free model order: {aiStatus.models.join(' → ')}</p>
+                ) : null}
+                {isAi && aiStatus?.keys ? (
+                  <p className="muted small">Connected AI keys: {aiStatus.keys}</p>
                 ) : null}
                 {!isAi ? <p className="muted small">Manual workflow available now: copy the approved message, open the channel and mark it as manually sent.</p> : null}
               </article>

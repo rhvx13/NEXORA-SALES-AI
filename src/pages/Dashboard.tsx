@@ -299,6 +299,7 @@ export default function Dashboard() {
                 {aiStatus.configured ? (
                   <p className="muted small">
                     Models with fallback: {aiStatus.models.join(', ')}
+                    {aiStatus.keys ? ` · Keys: ${aiStatus.keys}` : ''}
                   </p>
                 ) : (
                   <Notice tone="warning">
