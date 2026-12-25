@@ -266,6 +266,10 @@ export default function Leads() {
   const handleImport = async () => {
     if (!workspace) return;
     setImportResult('');
+    if (importText.length > 1_000_000) {
+      setImportResult('Import failed: CSV is too large (1 MB maximum). Split the file into smaller parts.');
+      return;
+    }
     const rows = csvToObjects(importText);
     if (rows.length === 0) {
       setImportResult('No data rows found. Add a header row and at least one lead.');
@@ -590,7 +594,15 @@ export default function Leads() {
             accept=".csv,text/csv,text/plain"
             onChange={async (e) => {
               const file = e.target.files?.[0];
-              if (file) setImportText(await file.text());
+              if (file) {
+                if (file.size > 1_000_000) {
+                  setImportResult('Import failed: CSV is too large (1 MB maximum). Split the file into smaller parts.');
+                  e.target.value = '';
+                  return;
+                }
+                setImportResult('');
+                setImportText(await file.text());
+              }
             }}
           />
         </div>

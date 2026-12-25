@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
 import { discoverPublicLeads, type DiscoveryResult } from '../lib/discovery';
-import { errorMessage } from '../lib/validation';
+import { errorMessage, safeHttpUrl } from '../lib/validation';
 import { scoreLead } from '../lib/scoring';
 import { logAudit } from '../lib/audit';
 import type { Lead } from '../lib/types';
@@ -85,19 +85,14 @@ export default function Discovery() {
     setLoading(true);
     const started = Date.now();
     let succeeded = false;
-    let usageUserId: string | null = null;
     try {
       const hourAgo = new Date(Date.now() - 3600_000).toISOString();
-      const [{ count }, userResult] = await Promise.all([
-        supabase
-          .from('ai_usage_logs')
-          .select('id', { count: 'exact', head: true })
-          .eq('workspace_id', workspace.id)
-          .eq('task', 'discovery')
-          .gte('created_at', hourAgo),
-        supabase.auth.getUser(),
-      ]);
-      usageUserId = userResult.data.user?.id ?? null;
+      const { count } = await supabase
+        .from('ai_usage_logs')
+        .select('id', { count: 'exact', head: true })
+        .eq('workspace_id', workspace.id)
+        .eq('task', 'discovery')
+        .gte('created_at', hourAgo);
       if ((count ?? 0) >= DISCOVERY_LIMIT_PER_HOUR) {
         setError(`Discovery limit reached (${DISCOVERY_LIMIT_PER_HOUR} searches per hour on the free public data source). Try again later.`);
         return;
@@ -139,23 +134,18 @@ export default function Discovery() {
     } catch (err) {
       setError(errorMessage(err));
     } finally {
-      if (usageUserId) {
-        void supabase
-          .from('ai_usage_logs')
-          .insert({
-            workspace_id: workspace.id,
-            user_id: usageUserId,
-            task: 'discovery',
-            model: 'openstreetmap',
-            status: succeeded ? 'success' : 'error',
-            latency_ms: Date.now() - started,
-            error: succeeded ? '' : 'discovery_failed',
-          })
-          .then(
-            () => undefined,
-            () => undefined,
-          );
-      }
+      // Usage rows are server-owned; log through the security definer RPC.
+      void supabase
+        .rpc('log_discovery_search', {
+          p_workspace: workspace.id,
+          p_status: succeeded ? 'success' : 'error',
+          p_latency_ms: Date.now() - started,
+          p_error: succeeded ? '' : 'discovery_failed',
+        })
+        .then(
+          () => undefined,
+          () => undefined,
+        );
       setLoading(false);
     }
   };
@@ -342,7 +332,7 @@ export default function Discovery() {
                             {lead.facebook_url ? <span>Facebook</span> : null}
                             {!lead.website && !lead.email && !lead.phone && !lead.whatsapp && !lead.instagram_url && !lead.facebook_url ? <span className="muted">No public contact fields in the source</span> : null}
                           </div>
-                          <a href={lead.source_url} target="_blank" rel="noreferrer noopener" className="source-link">
+                          <a href={safeHttpUrl(lead.source_url) ?? undefined} target="_blank" rel="noreferrer noopener" className="source-link">
                             <CheckCircle2 size={13} /> Public map source: OpenStreetMap
                           </a>
                         </div>

@@ -54,6 +54,35 @@ describe('CSV import and export', () => {
     expect(roundTrip[0].raw.quality_score).toBe('80');
   });
 
+  it('neutralizes spreadsheet formulas in exported cells', () => {
+    const lead = {
+      business_name: '=1+1',
+      category: '+SUM(1,2)',
+      country: '-2+3',
+      city: '@SUM(A1)',
+      target_type: '',
+      website: null,
+      email: null,
+      phone: '+33612345678',
+      whatsapp: null,
+      instagram_url: null,
+      facebook_url: null,
+      source_url: null,
+      discovery_date: '2026-12-21',
+      verification_status: 'unverified',
+      quality_score: 10,
+      status: 'new',
+      notes: 'safe',
+    } as unknown as Lead;
+    const csv = leadsToCsv([lead]);
+    const dataLine = csv.split('\r\n')[1];
+    expect(dataLine.startsWith("'=1+1")).toBe(true);
+    expect(dataLine).toContain("'" + '+SUM(1,2)');
+    expect(dataLine).toContain("'-2+3");
+    expect(dataLine).toContain("'@SUM(A1)");
+    expect(dataLine).toContain("'+33612345678");
+  });
+
   it('returns nothing for a text without data rows', () => {
     expect(csvToObjects('business_name,city')).toEqual([]);
     expect(csvToObjects('')).toEqual([]);

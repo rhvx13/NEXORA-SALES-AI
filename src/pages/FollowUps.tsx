@@ -16,7 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
 import { generateFollowUp } from '../lib/ai';
-import { errorMessage } from '../lib/validation';
+import { errorMessage, isValidEmail, safeHttpUrl } from '../lib/validation';
 import { addDays, formatDate, formatDateTime, toDateInput } from '../lib/format';
 import { logAudit, logClientActivity } from '../lib/audit';
 import {
@@ -51,15 +51,15 @@ function unwrapLead(row: FollowUpRow) {
 
 function openUrl(lead: ReturnType<typeof unwrapLead>, channel: MessageChannel): string | null {
   if (!lead) return null;
-  if (channel === 'email') return lead.email ? `mailto:${lead.email}` : null;
+  if (channel === 'email') return lead.email && isValidEmail(lead.email) ? `mailto:${lead.email}` : null;
   if (channel === 'whatsapp') {
     const raw = lead.whatsapp || lead.phone;
     if (!raw) return null;
     const digits = raw.replace(/[^\d]/g, '');
     return digits ? `https://wa.me/${digits}` : null;
   }
-  if (channel === 'instagram') return lead.instagram_url || null;
-  if (channel === 'facebook') return lead.facebook_url || null;
+  if (channel === 'instagram') return safeHttpUrl(lead.instagram_url);
+  if (channel === 'facebook') return safeHttpUrl(lead.facebook_url);
   return null;
 }
 

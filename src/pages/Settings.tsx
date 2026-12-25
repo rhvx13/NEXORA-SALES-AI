@@ -263,32 +263,35 @@ export default function SettingsPage() {
       <section className="card">
         <div className="card-head"><h2><Bot size={17} /> AI and automation</h2></div>
         <form onSubmit={saveAutomation} className="form-grid">
+          {!canEditWorkspace ? (
+            <div className="span-2"><Notice tone="info">Only workspace owners and admins can change automation settings.</Notice></div>
+          ) : null}
           <label className="check-label span-2">
-            <input type="checkbox" checked={aiEnabled} onChange={(e) => setAiEnabled(e.target.checked)} />
+            <input type="checkbox" checked={aiEnabled} onChange={(e) => setAiEnabled(e.target.checked)} disabled={!canEditWorkspace} />
             Allow AI requests from this workspace (when an AI provider is configured)
           </label>
           <label className="check-label span-2">
-            <input type="checkbox" checked={notifyFollowups} onChange={(e) => setNotifyFollowups(e.target.checked)} />
+            <input type="checkbox" checked={notifyFollowups} onChange={(e) => setNotifyFollowups(e.target.checked)} disabled={!canEditWorkspace} />
             Create in-app notifications for due follow-ups
           </label>
           <Field label="Default follow-up delay (days)" htmlFor="set-days" hint="Used as the default due date for new follow-ups. 1–60 days.">
-            <input id="set-days" type="number" min={1} max={60} value={followUpDays} onChange={(e) => setFollowUpDays(e.target.value)} />
+            <input id="set-days" type="number" min={1} max={60} value={followUpDays} onChange={(e) => setFollowUpDays(e.target.value)} disabled={!canEditWorkspace} />
           </Field>
           <Field label="Daily AI request limit" htmlFor="set-limit" hint="Per workspace, UTC day. 1–500. Free AI providers also have their own limits.">
-            <input id="set-limit" type="number" min={1} max={500} value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} />
+            <input id="set-limit" type="number" min={1} max={500} value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} disabled={!canEditWorkspace} />
           </Field>
           <Field label="Minimum lead qualification score" htmlFor="set-score" hint="Leads below this score are not shown as qualified. 0–100.">
-            <input id="set-score" type="number" min={0} max={100} value={minScore} onChange={(e) => setMinScore(e.target.value)} />
+            <input id="set-score" type="number" min={0} max={100} value={minScore} onChange={(e) => setMinScore(e.target.value)} disabled={!canEditWorkspace} />
           </Field>
           <Field label="Max outreach attempts" htmlFor="set-attempts" hint="Messages prepared per lead. 1–20.">
-            <input id="set-attempts" type="number" min={1} max={20} value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} />
+            <input id="set-attempts" type="number" min={1} max={20} value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} disabled={!canEditWorkspace} />
           </Field>
           <label className="check-label span-2">
-            <input type="checkbox" checked={pauseOnOptOut} onChange={(e) => setPauseOnOptOut(e.target.checked)} />
+            <input type="checkbox" checked={pauseOnOptOut} onChange={(e) => setPauseOnOptOut(e.target.checked)} disabled={!canEditWorkspace} />
             Pause an active campaign when a lead opts out
           </label>
           <div className="span-2">
-            <button type="submit" className="btn btn-primary" disabled={savingSettings}>{savingSettings ? 'Saving…' : 'Save automation settings'}</button>
+            <button type="submit" className="btn btn-primary" disabled={savingSettings || !canEditWorkspace}>{savingSettings ? 'Saving…' : 'Save automation settings'}</button>
           </div>
         </form>
       </section>

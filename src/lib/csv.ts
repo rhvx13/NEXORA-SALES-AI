@@ -89,7 +89,9 @@ export function csvToObjects(text: string): CsvImportRow[] {
 }
 
 function csvCell(value: unknown): string {
-  const text = value === null || value === undefined ? '' : String(value);
+  let text = value === null || value === undefined ? '' : String(value);
+  // Neutralize spreadsheet formulas (CSV injection) when the export is opened in Excel/Sheets.
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   if (/[",\n\r;]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
   return text;
 }

@@ -18,6 +18,13 @@ export function isValidHttpUrl(value: string): boolean {
   }
 }
 
+export function safeHttpUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.trim();
+  if (!text) return null;
+  return isValidHttpUrl(text) ? text : null;
+}
+
 export function normalizeUrl(value: unknown): string | null {
   const text = cleanText(value, 500);
   if (!text) return null;

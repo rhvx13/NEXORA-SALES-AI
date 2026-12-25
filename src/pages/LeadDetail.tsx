@@ -27,7 +27,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
-import { currencyError, errorMessage, normalizeCurrency, validateMessageInput, validateOfferInput } from '../lib/validation';
+import { currencyError, errorMessage, isValidEmail, normalizeCurrency, safeHttpUrl, validateMessageInput, validateOfferInput } from '../lib/validation';
 import { scoreLead, scoreBandLabel } from '../lib/scoring';
 import { addDays, formatDate, formatDateTime, formatMoney, relativeTime, toDateInput } from '../lib/format';
 import { generateAnalysis, generateFollowUp, generateMessage, generateOffer, generateReply } from '../lib/ai';
@@ -269,13 +269,13 @@ export default function LeadDetail() {
               <div><dt>Category</dt><dd>{lead.category || <span className="muted">Unavailable</span>}</dd></div>
               <div><dt>Location</dt><dd>{[lead.city, lead.country].filter(Boolean).join(', ') || <span className="muted">Unavailable</span>}</dd></div>
               <div><dt>Target type</dt><dd>{lead.target_type || <span className="muted">—</span>}</dd></div>
-              <div><dt>Website</dt><dd>{lead.website ? <a href={lead.website} target="_blank" rel="noreferrer noopener"><Globe size={14} /> {lead.website}</a> : <span className="muted">Unavailable</span>}</dd></div>
-              <div><dt>Email</dt><dd>{lead.email ? <a href={`mailto:${lead.email}`}><Mail size={14} /> {lead.email}</a> : <span className="muted">Unavailable</span>}</dd></div>
-              <div><dt>Phone</dt><dd>{lead.phone ? <a href={`tel:${lead.phone}`}><Phone size={14} /> {lead.phone}</a> : <span className="muted">Unavailable</span>}</dd></div>
+              <div><dt>Website</dt><dd>{safeHttpUrl(lead.website) ? <a href={safeHttpUrl(lead.website) ?? undefined} target="_blank" rel="noreferrer noopener"><Globe size={14} /> {lead.website}</a> : <span className="muted">{lead.website ? 'Link hidden' : 'Unavailable'}</span>}</dd></div>
+              <div><dt>Email</dt><dd>{lead.email && isValidEmail(lead.email) ? <a href={`mailto:${lead.email}`}><Mail size={14} /> {lead.email}</a> : <span className="muted">{lead.email || 'Unavailable'}</span>}</dd></div>
+              <div><dt>Phone</dt><dd>{lead.phone ? <a href={`tel:${lead.phone.replace(/[^\d+]/g, '')}`}><Phone size={14} /> {lead.phone}</a> : <span className="muted">Unavailable</span>}</dd></div>
               <div><dt>WhatsApp</dt><dd>{lead.whatsapp || <span className="muted">Unavailable</span>}</dd></div>
-              <div><dt>Instagram</dt><dd>{lead.instagram_url ? <a href={lead.instagram_url} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Profile</a> : <span className="muted">Unavailable</span>}</dd></div>
-              <div><dt>Facebook</dt><dd>{lead.facebook_url ? <a href={lead.facebook_url} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Page</a> : <span className="muted">Unavailable</span>}</dd></div>
-              <div><dt>Source</dt><dd>{lead.source_url ? <a href={lead.source_url} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Public source</a> : <span className="muted">Not recorded</span>}</dd></div>
+              <div><dt>Instagram</dt><dd>{safeHttpUrl(lead.instagram_url) ? <a href={safeHttpUrl(lead.instagram_url) ?? undefined} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Profile</a> : <span className="muted">Unavailable</span>}</dd></div>
+              <div><dt>Facebook</dt><dd>{safeHttpUrl(lead.facebook_url) ? <a href={safeHttpUrl(lead.facebook_url) ?? undefined} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Page</a> : <span className="muted">Unavailable</span>}</dd></div>
+              <div><dt>Source</dt><dd>{safeHttpUrl(lead.source_url) ? <a href={safeHttpUrl(lead.source_url) ?? undefined} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Public source</a> : <span className="muted">Not recorded</span>}</dd></div>
             </dl>
             {lead.notes ? (
               <div className="notes-block">

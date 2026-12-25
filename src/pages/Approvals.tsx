@@ -16,7 +16,8 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
-import { errorMessage, validateMessageInput } from '../lib/validation';
+import { errorMessage, isValidEmail, safeHttpUrl, validateMessageInput } from '../lib/validation';
+import { allowedSenderRoles } from '../lib/rules';
 import { fetchAiStatus, sendInstagramMessage, type InstagramStatus } from '../lib/ai';
 import { formatDate, formatDateTime } from '../lib/format';
 import { logAudit, logClientActivity } from '../lib/audit';
@@ -66,7 +67,7 @@ function unwrap<T>(value: T | T[] | null | undefined): T | null {
 function channelUrl(lead: LeadJoin | null, channel: MessageChannel, subject: string): string | null {
   if (!lead) return null;
   if (channel === 'email') {
-    if (!lead.email) return null;
+    if (!lead.email || !isValidEmail(lead.email)) return null;
     return `mailto:${lead.email}?subject=${encodeURIComponent(subject || 'Proposal')}`;
   }
   if (channel === 'whatsapp') {
@@ -75,14 +76,17 @@ function channelUrl(lead: LeadJoin | null, channel: MessageChannel, subject: str
     const digits = raw.replace(/[^\d]/g, '');
     return digits ? `https://wa.me/${digits}` : null;
   }
-  if (channel === 'instagram') return lead.instagram_url || 'https://www.instagram.com/';
-  if (channel === 'facebook') return lead.facebook_url || 'https://www.facebook.com/';
+  if (channel === 'instagram') return safeHttpUrl(lead.instagram_url) ?? 'https://www.instagram.com/';
+  if (channel === 'facebook') return safeHttpUrl(lead.facebook_url) ?? 'https://www.facebook.com/';
   return null;
 }
 
 export default function Approvals() {
-  const { workspace, user } = useAuth();
+  const { workspace, user, role } = useAuth();
   const { toast } = useToast();
+  const canApprove = role === 'owner' || role === 'admin';
+  const canEdit = allowedSenderRoles(role);
+  const canSendApproved = allowedSenderRoles(role);
   const [messages, setMessages] = useState<RawMessage[]>([]);
   const [filter, setFilter] = useState<FilterId>('pending');
   const [loading, setLoading] = useState(true);
@@ -152,6 +156,10 @@ export default function Approvals() {
 
   const setApproval = async (m: RawMessage & { approvalObj: Approval | null }, status: 'approved' | 'rejected' | 'draft') => {
     if (!workspace || !user) return;
+    if (!canApprove) {
+      toast('Only workspace owners and admins can approve or reject messages.', 'error');
+      return;
+    }
     setBusyId(m.id);
     try {
       if (!m.approvalObj) {
@@ -193,6 +201,10 @@ export default function Approvals() {
 
   const saveEdit = async () => {
     if (!editTarget || !workspace) return;
+    if (!canEdit) {
+      toast('Viewers have read-only access.', 'error');
+      return;
+    }
     const validation = validateMessageInput({ body: editBody, channel: editChannel, language: editTarget.language, tone: editTarget.tone });
     if (Object.keys(validation).length > 0) {
       toast(Object.values(validation)[0], 'error');
@@ -225,6 +237,10 @@ export default function Approvals() {
 
   const sendViaInstagram = async (m: RawMessage) => {
     if (!workspace) return;
+    if (!canSendApproved) {
+      toast('Viewers have read-only access.', 'error');
+      return;
+    }
     setBusyId(m.id);
     try {
       const res = await sendInstagramMessage(workspace.id, m.id);
@@ -242,6 +258,10 @@ export default function Approvals() {
 
   const markAsSent = async () => {
     if (!confirmSend || !workspace || !user) return;
+    if (!canSendApproved) {
+      toast('Viewers have read-only access.', 'error');
+      return;
+    }
     setBusyId(confirmSend.id);
     try {
       const { error: err } = await supabase
@@ -297,6 +317,13 @@ export default function Approvals() {
 
       {error ? <Notice tone="danger">{error}</Notice> : null}
 
+      {role && !canApprove ? (
+        <Notice tone="info">
+          Only workspace owners and admins can approve or reject messages. Owners, admins and members can send approved messages.
+          {canEdit ? '' : ' Viewers have read-only access.'}
+        </Notice>
+      ) : null}
+
       <div className="pill-tabs" role="tablist" aria-label="Approval filters">
         {FILTERS.map((f) => (
           <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} className={`pill-tab ${filter === f.id ? 'pill-tab-active' : ''}`} onClick={() => setFilter(f.id)}>
@@ -351,22 +378,30 @@ export default function Approvals() {
 
                 {m.status === 'pending_approval' ? (
                   <div className="row gap wrap approval-actions">
-                    <button type="button" className="btn btn-primary" onClick={() => void setApproval(m, 'approved')} disabled={busy}>
-                      <CheckCircle2 size={16} /> Approve
-                    </button>
-                    <button type="button" className="btn btn-danger-soft" onClick={() => void setApproval(m, 'rejected')} disabled={busy}>
-                      <XCircle size={16} /> Reject
-                    </button>
-                    <button type="button" className="btn btn-secondary" onClick={() => openEdit(m)} disabled={busy}>
-                      <Pencil size={15} /> Edit
-                    </button>
-                    <button type="button" className="btn btn-ghost" onClick={() => void setApproval(m, 'draft')} disabled={busy}>
-                      <Save size={15} /> Save as draft
-                    </button>
+                    {canApprove ? (
+                      <>
+                        <button type="button" className="btn btn-primary" onClick={() => void setApproval(m, 'approved')} disabled={busy}>
+                          <CheckCircle2 size={16} /> Approve
+                        </button>
+                        <button type="button" className="btn btn-danger-soft" onClick={() => void setApproval(m, 'rejected')} disabled={busy}>
+                          <XCircle size={16} /> Reject
+                        </button>
+                      </>
+                    ) : null}
+                    {canEdit ? (
+                      <button type="button" className="btn btn-secondary" onClick={() => openEdit(m)} disabled={busy}>
+                        <Pencil size={15} /> Edit
+                      </button>
+                    ) : null}
+                    {canApprove ? (
+                      <button type="button" className="btn btn-ghost" onClick={() => void setApproval(m, 'draft')} disabled={busy}>
+                        <Save size={15} /> Save as draft
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
 
-                {m.status === 'draft' ? (
+                {m.status === 'draft' && canEdit ? (
                   <div className="row gap wrap approval-actions">
                     <button type="button" className="btn btn-primary" onClick={() => openEdit(m)} disabled={busy}>
                       <Pencil size={15} /> Edit draft
@@ -375,7 +410,7 @@ export default function Approvals() {
                   </div>
                 ) : null}
 
-                {m.status === 'rejected' ? (
+                {m.status === 'rejected' && canEdit ? (
                   <div className="row gap wrap approval-actions">
                     <button type="button" className="btn btn-secondary" onClick={() => openEdit(m)} disabled={busy}>
                       <Pencil size={15} /> Edit and resubmit
@@ -411,7 +446,7 @@ export default function Approvals() {
                               : 'No public contact detail is stored for this channel. You can still copy the message and send it through another channel you already use.'}
                         </p>
                         <div className="row gap wrap">
-                          {m.channel === 'instagram' && instagram?.can_send ? (
+                          {canSendApproved && m.channel === 'instagram' && instagram?.can_send ? (
                             <button type="button" className="btn btn-primary btn-sm" onClick={() => void sendViaInstagram(m)} disabled={busy}>
                               <Send size={15} /> {busy ? 'Sending…' : 'Send via Instagram'}
                             </button>
@@ -435,12 +470,16 @@ export default function Approvals() {
                               <ExternalLink size={15} /> Open {CHANNEL_LABELS[m.channel]}
                             </a>
                           ) : null}
-                          <button type="button" className="btn btn-primary btn-sm" onClick={() => setConfirmSend(m)} disabled={busy}>
-                            <Send size={15} /> Mark as manually sent
-                          </button>
-                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(m)} disabled={busy}>
-                            <Pencil size={15} /> Edit
-                          </button>
+                          {canSendApproved ? (
+                            <button type="button" className="btn btn-primary btn-sm" onClick={() => setConfirmSend(m)} disabled={busy}>
+                              <Send size={15} /> Mark as manually sent
+                            </button>
+                          ) : null}
+                          {canEdit ? (
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEdit(m)} disabled={busy}>
+                              <Pencil size={15} /> Edit
+                            </button>
+                          ) : null}
                         </div>
                       </>
                     ) : (
