@@ -678,7 +678,13 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
     const phaseDeadline = Math.min(deadline, Date.now() + KILO_PHASE_MS);
     for (const model of KILO_MODELS) {
       const remaining = phaseDeadline - Date.now();
-      if (remaining < 1500) break;
+      if (remaining < 1500) {
+        return {
+          ok: false, code: 'AI_TIMEOUT',
+          error: 'Kilo did not finish within the request window. No fallback model was started; retry the same request.',
+          httpStatus: 504, model: lastModel || model,
+        };
+      }
       const attempt = await attemptChat(
         KILO_URL,
         {},
@@ -687,6 +693,13 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
         'Kilo Gateway',
       );
       lastModel = attempt.model || model;
+      if (attempt.timedOut) {
+        return {
+          ok: false, code: 'AI_TIMEOUT',
+          error: 'Kilo timed out while processing. No other model was started, because a timeout does not prove that the model is out of quota or unavailable. Please retry.',
+          httpStatus: 504, model: lastModel,
+        };
+      }
       if (attempt.ok) {
         const value = attempt.content ? options.parse(attempt.content) : null;
         if (value !== null) {
@@ -748,10 +761,11 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
           anyKeyLeft = true;
           const remaining = phaseDeadline - Date.now();
           if (remaining < 1500) {
-            lastCode = 'AI_TIMEOUT';
-            lastError = 'The AI request ran out of time.';
-            openRouterError = lastError;
-            break models;
+            return {
+              ok: false, code: 'AI_TIMEOUT',
+              error: 'OpenRouter did not finish within the request window. No fallback provider was started; retry the same request.',
+              httpStatus: 504, model: lastModel || model,
+            };
           }
           const attempt = await attemptChat(
             OPENROUTER_URL,
@@ -765,6 +779,13 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
             'OpenRouter',
           );
           lastModel = attempt.model || model;
+          if (attempt.timedOut) {
+            return {
+              ok: false, code: 'AI_TIMEOUT',
+              error: 'OpenRouter timed out while processing. No other model was started, because a timeout does not prove that the model is out of quota or unavailable. Please retry.',
+              httpStatus: 504, model: lastModel,
+            };
+          }
           if (attempt.ok) {
             const value = attempt.content ? options.parse(attempt.content) : null;
             if (value === null) {
@@ -859,7 +880,11 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
         backupError = lastError;
       }
     } else {
-      backupError = 'No time left for the backup provider.';
+      return {
+        ok: false, code: 'AI_TIMEOUT',
+        error: 'No time remained for the backup provider. No provider switch was made based on this timeout; retry the same request.',
+        httpStatus: 504, model: lastModel,
+      };
     }
   }
 
