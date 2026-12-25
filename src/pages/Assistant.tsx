@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Bot, Send, Trash2, Sparkles } from 'lucide-react';
+import { Bot, Send, Trash2, Sparkles, CheckCircle2, XCircle, Database, MessageSquareText, UserRoundPen } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
-import { askAssistant } from '../lib/ai';
+import { askAssistant, type AssistantAction } from '../lib/ai';
 import { formatDateTime } from '../lib/format';
 import { Notice, PageHeader, Spinner } from '../components/ui';
+import { logAudit, logClientActivity, pushNotification } from '../lib/audit';
+import { scoreLead } from '../lib/scoring';
+import { errorMessage, validateLeadInput, validateMessageInput } from '../lib/validation';
+
+type ActionStatus = 'none' | 'pending' | 'processing' | 'completed' | 'dismissed';
 
 interface ChatMessage {
   id: string;
@@ -13,13 +18,31 @@ interface ChatMessage {
   content: string;
   model: string;
   created_at: string;
+  action?: AssistantAction | null;
+  action_status?: ActionStatus;
 }
 
 const SUGGESTIONS = [
-  'Write a short, polite follow-up for a restaurant lead.',
-  'What should I check before sending an offer?',
-  'How do I use the Approval Center safely?',
+  'Help me organize my sales pipeline.',
+  'Create a lead for a restaurant in Marrakesh.',
+  'Prepare a polite email draft for one of my leads.',
 ];
+
+function actionTitle(action: AssistantAction): string {
+  if (action.type === 'create_lead') return 'Create a new lead';
+  if (action.type === 'update_lead') return 'Update lead information';
+  return 'Prepare an outreach draft';
+}
+
+function actionDescription(action: AssistantAction): string {
+  if (action.type === 'create_lead') {
+    return [action.lead.business_name, action.lead.category, action.lead.city, action.lead.country].filter(Boolean).join(' · ');
+  }
+  if (action.type === 'update_lead') {
+    return `Lead ID: ${action.lead_id} · Fields: ${Object.keys(action.updates).join(', ')}`;
+  }
+  return `${action.channel.toUpperCase()} · ${action.lead_id} · ${action.subject || 'No subject'}`;
+}
 
 export default function Assistant() {
   const { workspace, user } = useAuth();
@@ -32,17 +55,27 @@ export default function Assistant() {
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
-    if (!workspace || !user) return;
+    if (!workspace || !user) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    const { data } = await supabase
-      .from('assistant_messages')
-      .select('id, role, content, model, created_at')
-      .eq('workspace_id', workspace.id)
-      .eq('user_id', user.id)
-      .order('created_at', { ascending: true })
-      .limit(200);
-    setMessages((data as ChatMessage[]) ?? []);
-    setLoading(false);
+    try {
+      const { data, error: loadError } = await supabase
+        .from('assistant_messages')
+        .select('id, role, content, model, created_at, action, action_status')
+        .eq('workspace_id', workspace.id)
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: true })
+        .limit(200);
+      if (loadError) throw loadError;
+      setMessages((data as ChatMessage[]) ?? []);
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
   }, [workspace, user]);
 
   useEffect(() => {
@@ -66,6 +99,7 @@ export default function Assistant() {
       content: text,
       model: '',
       created_at: new Date().toISOString(),
+      action_status: 'none',
     };
     const history = [...messages, userMessage]
       .filter((m) => m.content.trim().length > 0)
@@ -76,54 +110,226 @@ export default function Assistant() {
     setInput('');
     setSending(true);
 
-    const { data: savedUser } = await supabase
-      .from('assistant_messages')
-      .insert({ workspace_id: workspace.id, user_id: user.id, role: 'user', content: text })
-      .select('id, role, content, model, created_at')
-      .single();
-    if (savedUser) {
-      setMessages((prev) => prev.map((m) => (m.id === localId ? (savedUser as ChatMessage) : m)));
-    }
-
     try {
+      const { data: savedUser, error: saveUserError } = await supabase
+        .from('assistant_messages')
+        .insert({ workspace_id: workspace.id, user_id: user.id, role: 'user', content: text })
+        .select('id, role, content, model, created_at, action, action_status')
+        .single();
+      if (saveUserError) throw saveUserError;
+      setMessages((prev) => prev.map((m) => (m.id === localId ? (savedUser as ChatMessage) : m)));
+
       const res = await askAssistant(workspace.id, history);
       if (!res.ok) {
-        setError(res.error || 'The AI assistant could not answer right now.');
+        setError(res.error || 'RUVANTIR AI could not answer right now.');
         return;
       }
       const reply = (res.data?.reply ?? '').trim();
       if (!reply) {
-        setError('The AI assistant returned an empty answer. Try again.');
+        setError('RUVANTIR AI returned an empty answer. Try again.');
         return;
       }
-      const model = res.raw?.model || res.model || '';
+      const action = res.data?.action ?? null;
       const replyLocalId = `local-ai-${Date.now()}`;
       const assistantMessage: ChatMessage = {
         id: replyLocalId,
         role: 'assistant',
         content: reply,
-        model,
+        model: res.raw?.model || res.model || '',
         created_at: new Date().toISOString(),
+        action,
+        action_status: action ? 'pending' : 'none',
       };
       setMessages((prev) => [...prev, assistantMessage]);
-      const { data: savedAi } = await supabase
+
+      const { data: savedAi, error: saveAiError } = await supabase
         .from('assistant_messages')
-        .insert({ workspace_id: workspace.id, user_id: user.id, role: 'assistant', content: reply, model })
-        .select('id, role, content, model, created_at')
+        .insert({
+          workspace_id: workspace.id,
+          user_id: user.id,
+          role: 'assistant',
+          content: reply,
+          model: assistantMessage.model,
+          action: action ?? null,
+          action_status: action ? 'pending' : 'none',
+        })
+        .select('id, role, content, model, created_at, action, action_status')
         .single();
-      if (savedAi) {
-        setMessages((prev) => prev.map((m) => (m.id === replyLocalId ? (savedAi as ChatMessage) : m)));
-      }
-    } catch {
-      setError('Could not reach the assistant service. Check your connection and try again.');
+      if (saveAiError) throw saveAiError;
+      setMessages((prev) => prev.map((m) => (m.id === replyLocalId ? (savedAi as ChatMessage) : m)));
+    } catch (err) {
+      setError(errorMessage(err));
     } finally {
       setSending(false);
     }
   };
 
+  const finishAction = async (message: ChatMessage, status: ActionStatus) => {
+    if (!workspace || !user) return;
+    const { error: updateError } = await supabase
+      .from('assistant_messages')
+      .update({ action_status: status })
+      .eq('id', message.id)
+      .eq('workspace_id', workspace.id)
+      .eq('user_id', user.id);
+    if (updateError) throw updateError;
+    setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, action_status: status } : m)));
+  };
+
+  const dismissAction = async (message: ChatMessage) => {
+    if (!message.action || message.action_status !== 'pending') return;
+    try {
+      await finishAction(message, 'dismissed');
+      toast('Action proposal dismissed.');
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  };
+
+  const confirmAction = async (message: ChatMessage) => {
+    if (!workspace || !user || !message.action || message.action_status !== 'pending') return;
+    const action = message.action;
+    if (!window.confirm(`Confirm: ${actionTitle(action)}?`)) return;
+
+    try {
+      const { data: claimed, error: claimError } = await supabase
+        .from('assistant_messages')
+        .update({ action_status: 'processing' })
+        .eq('id', message.id)
+        .eq('workspace_id', workspace.id)
+        .eq('user_id', user.id)
+        .eq('action_status', 'pending')
+        .select('id')
+        .maybeSingle();
+      if (claimError) throw claimError;
+      if (!claimed) {
+        toast('This action has already been handled. Refresh the chat.', 'error');
+        await load();
+        return;
+      }
+      setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, action_status: 'processing' } : m)));
+
+      if (action.type === 'create_lead') {
+        const validation = validateLeadInput({ ...action.lead, verification_status: 'unverified' });
+        if (!validation.ok) throw new Error(Object.values(validation.errors)[0] || 'Lead details are invalid.');
+        const lead = validation.value;
+        const score = scoreLead(lead).score;
+        const { data, error: insertError } = await supabase
+          .from('leads')
+          .insert({
+            workspace_id: workspace.id,
+            ...lead,
+            website: lead.website || null,
+            email: lead.email || null,
+            phone: lead.phone || null,
+            whatsapp: lead.whatsapp || null,
+            instagram_url: lead.instagram_url || null,
+            facebook_url: lead.facebook_url || null,
+            source_url: lead.source_url || null,
+            verification_status: 'unverified',
+            quality_score: score,
+            status: 'new',
+          })
+          .select('id, business_name')
+          .single();
+        if (insertError) {
+          if (insertError.code === '23505') throw new Error('A lead with this business name and location already exists in this workspace.');
+          throw insertError;
+        }
+        await logAudit(workspace.id, 'lead.created_by_assistant', 'lead', data.id, { business_name: data.business_name });
+        await pushNotification(workspace.id, 'new_lead', 'New lead added', `${data.business_name} was added by RUVANTIR AI after your confirmation.`, 'lead', data.id);
+        toast(`Lead created: ${data.business_name}. It is marked as unverified.`);
+      } else if (action.type === 'update_lead') {
+        const { data: current, error: readError } = await supabase
+          .from('leads')
+          .select('*')
+          .eq('id', action.lead_id)
+          .eq('workspace_id', workspace.id)
+          .maybeSingle();
+        if (readError) throw readError;
+        if (!current) throw new Error('The selected lead was not found in this workspace.');
+        const validation = validateLeadInput({
+          ...current,
+          ...action.updates,
+          verification_status: current.verification_status,
+        });
+        if (!validation.ok) throw new Error(Object.values(validation.errors)[0] || 'Updated lead details are invalid.');
+        const lead = validation.value;
+        const score = scoreLead(lead).score;
+        const { error: updateError } = await supabase
+          .from('leads')
+          .update({
+            ...lead,
+            website: lead.website || null,
+            email: lead.email || null,
+            phone: lead.phone || null,
+            whatsapp: lead.whatsapp || null,
+            instagram_url: lead.instagram_url || null,
+            facebook_url: lead.facebook_url || null,
+            source_url: lead.source_url || null,
+            verification_status: current.verification_status,
+            quality_score: score,
+          })
+          .eq('id', action.lead_id)
+          .eq('workspace_id', workspace.id);
+        if (updateError) throw updateError;
+        await logAudit(workspace.id, 'lead.updated_by_assistant', 'lead', action.lead_id, { fields: Object.keys(action.updates) });
+        await logClientActivity(workspace.id, action.lead_id, 'updated', 'Lead details updated by RUVANTIR AI after user confirmation.', { fields: Object.keys(action.updates) });
+        toast('Lead information updated.');
+      } else if (action.type === 'create_message') {
+        const { data: lead, error: leadError } = await supabase
+          .from('leads')
+          .select('id, business_name, opted_out, status')
+          .eq('id', action.lead_id)
+          .eq('workspace_id', workspace.id)
+          .maybeSingle();
+        if (leadError) throw leadError;
+        if (!lead) throw new Error('The selected lead was not found in this workspace.');
+        if (lead.opted_out) throw new Error('This lead opted out. No outreach draft can be created.');
+        if (['converted', 'not_interested', 'archived'].includes(lead.status)) throw new Error('This lead is closed. No outreach draft can be created.');
+        const validation = validateMessageInput({
+          body: action.body,
+          channel: action.channel,
+          language: action.language,
+          tone: action.tone,
+        });
+        if (Object.keys(validation).length > 0) throw new Error(Object.values(validation)[0]);
+        const { data, error: insertError } = await supabase
+          .from('outreach_messages')
+          .insert({
+            workspace_id: workspace.id,
+            lead_id: action.lead_id,
+            channel: action.channel,
+            language: action.language,
+            tone: action.tone,
+            subject: action.channel === 'email' ? action.subject.trim() : '',
+            body: action.body.trim(),
+            status: 'pending_approval',
+            generated_by: 'ai',
+          })
+          .select('id')
+          .single();
+        if (insertError) throw insertError;
+        await logAudit(workspace.id, 'message.submitted_for_approval_by_assistant', 'message', data.id, { lead_id: action.lead_id, channel: action.channel });
+        await logClientActivity(workspace.id, action.lead_id, 'message', `RUVANTIR AI prepared a ${action.channel} draft and added it to Approval Center. It has not been sent.`);
+        toast('Draft added to Approval Center. It has not been sent.');
+      }
+
+      await finishAction(message, 'completed');
+    } catch (err) {
+      try {
+        await finishAction(message, 'pending');
+      } catch {
+        // Keep the original action error visible.
+      }
+      toast(errorMessage(err), 'error');
+      await load();
+    }
+  };
+
   const clearChat = async () => {
     if (!workspace || !user) return;
-    if (!window.confirm('Clear your assistant chat history?')) return;
+    if (!window.confirm('Clear your RUVANTIR AI chat history?')) return;
     const { error: err } = await supabase
       .from('assistant_messages')
       .delete()
@@ -148,8 +354,8 @@ export default function Assistant() {
   return (
     <div className="page">
       <PageHeader
-        title="AI Assistant"
-        subtitle="An independent chat assistant that uses the configured free models. Your Sales tools stay separate."
+        title="RUVANTIR AI"
+        subtitle="Your workspace-aware sales assistant for prospecting, lead management and outreach drafts."
         actions={
           messages.length > 0 ? (
             <button type="button" className="btn btn-ghost" onClick={() => void clearChat()}>
@@ -160,7 +366,7 @@ export default function Assistant() {
       />
 
       <Notice tone="info">
-        The assistant only writes text. It cannot send messages, create leads or approve anything. Use the Sales sections for real actions, and keep human approval for every send.
+        RUVANTIR AI can use your workspace records to suggest lead creation, safe lead updates and outreach drafts. Every data change requires your confirmation. Outreach drafts go to Approval Center and are never sent by the assistant.
       </Notice>
 
       {error ? <Notice tone="danger">{error}</Notice> : null}
@@ -173,8 +379,8 @@ export default function Assistant() {
             {messages.length === 0 && !sending ? (
               <div className="assistant-empty">
                 <div className="empty-icon"><Bot size={22} /></div>
-                <h3>Start a conversation</h3>
-                <p className="muted small">Ask about sales, messages, offers or any general question. Replies come from free AI models. OpenRouter is used automatically when needed.</p>
+                <h3>Start a conversation with RUVANTIR AI</h3>
+                <p className="muted small">Ask about your leads, offers and sales workflow, or ask RUVANTIR AI to prepare a change for your confirmation.</p>
                 <div className="chat-suggestions">
                   {SUGGESTIONS.map((s) => (
                     <button key={s} type="button" className="chat-suggestion" onClick={() => setInput(s)}>
@@ -189,15 +395,50 @@ export default function Assistant() {
               <article key={m.id} className={`chat-msg chat-msg-${m.role}`}>
                 <div dir="auto" className="chat-msg-content">{m.content}</div>
                 <span className="chat-msg-meta">
-                  {m.role === 'user' ? 'You' : 'AI Assistant'}
-                  {m.model ? ` · ${m.model}` : ''} · {formatDateTime(m.created_at)}
+                  {m.role === 'user' ? 'You' : 'RUVANTIR AI'} · {formatDateTime(m.created_at)}
                 </span>
+
+                {m.role === 'assistant' && m.action ? (
+                  <div className="card assistant-action">
+                    <div className="card-head">
+                      <h3>
+                        {m.action.type === 'create_lead' ? <Database size={16} /> : m.action.type === 'update_lead' ? <UserRoundPen size={16} /> : <MessageSquareText size={16} />}
+                        {' '}{actionTitle(m.action)}
+                      </h3>
+                      <span className="muted small">
+                        {m.action_status === 'completed' ? 'Completed' : m.action_status === 'dismissed' ? 'Dismissed' : m.action_status === 'processing' ? 'Processing…' : 'Awaiting your confirmation'}
+                      </span>
+                    </div>
+                    <p className="muted small">{actionDescription(m.action)}</p>
+                    {m.action.type === 'create_message' ? (
+                      <>
+                        {m.action.subject ? <strong>{m.action.subject}</strong> : null}
+                        <p className="pre-line" dir="auto">{m.action.body}</p>
+                        <p className="muted small">This creates a pending draft only. It does not send a message or approve it.</p>
+                      </>
+                    ) : m.action.type === 'create_lead' ? (
+                      <p className="muted small">The record will be saved as New and Unverified. Check every detail before confirming.</p>
+                    ) : (
+                      <p className="muted small">Only the listed lead details will be changed. Sensitive status and opt-out settings cannot be changed here.</p>
+                    )}
+                    {m.action_status === 'pending' ? (
+                      <div className="row gap wrap">
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => void confirmAction(m)}>
+                          <CheckCircle2 size={15} /> Confirm action
+                        </button>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void dismissAction(m)}>
+                          <XCircle size={15} /> Dismiss
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </article>
             ))}
 
             {sending ? (
               <div className="chat-msg chat-msg-assistant chat-msg-pending">
-                <span className="chat-typing"><Spinner label="Thinking with free models…" /></span>
+                <span className="chat-typing"><Spinner label="RUVANTIR AI is thinking…" /></span>
               </div>
             ) : null}
             <div ref={endRef} />
@@ -207,13 +448,13 @@ export default function Assistant() {
         <form className="chat-composer" onSubmit={(e) => void sendMessage(e)}>
           <textarea
             id="assistant-input"
-            aria-label="Message the AI assistant"
+            aria-label="Message RUVANTIR AI"
             rows={2}
             dir="auto"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onComposerKeyDown}
-            placeholder="Write your question… (Enter to send, Shift+Enter for a new line)"
+            placeholder="Ask RUVANTIR AI… (Enter to send, Shift+Enter for a new line)"
             disabled={sending || loading}
             maxLength={4000}
           />
@@ -221,7 +462,7 @@ export default function Assistant() {
             <Send size={16} /> {sending ? 'Sending…' : 'Send'}
           </button>
         </form>
-        <p className="muted small">History is saved per user in this workspace. Requests count toward the daily AI limit in Settings.</p>
+        <p className="muted small">Chat history is saved per user and workspace. AI requests count toward the daily limit in Settings.</p>
       </section>
     </div>
   );
