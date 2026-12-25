@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Bot, Send, Trash2, Sparkles, CheckCircle2, XCircle, Database, MessageSquareText, UserRoundPen } from 'lucide-react';
+import { Bot, Send, Trash2, Sparkles, CheckCircle2, XCircle, Database, MessageSquareText, Pencil } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
@@ -402,7 +402,7 @@ export default function Assistant() {
                   <div className="card assistant-action">
                     <div className="card-head">
                       <h3>
-                        {m.action.type === 'create_lead' ? <Database size={16} /> : m.action.type === 'update_lead' ? <UserRoundPen size={16} /> : <MessageSquareText size={16} />}
+                        {m.action.type === 'create_lead' ? <Database size={16} /> : m.action.type === 'update_lead' ? <Pencil size={16} /> : <MessageSquareText size={16} />}
                         {' '}{actionTitle(m.action)}
                       </h3>
                       <span className="muted small">
