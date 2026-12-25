@@ -21,8 +21,8 @@ function loadOpenRouterKeys(): string[] {
 }
 const OPENROUTER_KEYS = loadOpenRouterKeys();
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
-// Order matters: the fastest working free models are first. Removed models that
-// returned 404 (nemotron-3-ultra) or require tools (scaledown/toolcall).
+// Order matters: the fastest working free models are first. Models are tried one by one.
+// Removed models that returned 404 (nemotron-3-ultra) or require tools (scaledown/toolcall).
 const DEFAULT_MODELS = [
   'nvidia/nemotron-3.5-lightning:free',
   'google/gemma-4-26b-a4b-it:free',
@@ -49,13 +49,11 @@ const FREE_MODEL_CANDIDATES = MODEL_CANDIDATES.filter(
   (model) => model === 'openrouter/free' || model.endsWith(':free'),
 );
 const MODEL_LIST = FREE_MODEL_CANDIDATES.length > 0 ? FREE_MODEL_CANDIDATES : DEFAULT_MODELS;
-// OpenRouter accepts at most 3 models in its `models` fallback array.
-const MODEL_GROUPS: string[][] = [];
-for (let i = 0; i < MODEL_LIST.length; i += 3) MODEL_GROUPS.push(MODEL_LIST.slice(i, i + 3));
 const RATE_PER_MIN = Number(Deno.env.get('AI_RATE_LIMIT_PER_MIN') ?? '12');
 const DEFAULT_DAILY_LIMIT = Number(Deno.env.get('AI_DAILY_LIMIT') ?? '60');
 const DISCOVERY_PER_HOUR = Number(Deno.env.get('DISCOVERY_RATE_LIMIT_PER_HOUR') ?? '12');
 const AI_TIMEOUT_MS = 15000;
+const OPENROUTER_TIMEOUT_MS = 9000;
 const AI_TOTAL_BUDGET_MS = 30000;
 const OPENROUTER_PHASE_MS = 18000;
 // Free no-key backup provider. Used only when OpenRouter free models do not answer.
@@ -546,28 +544,26 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
     } else {
       const phaseDeadline = Math.min(deadline, Date.now() + OPENROUTER_PHASE_MS);
 
-      groups: for (let gi = 0; gi < MODEL_GROUPS.length; gi += 1) {
-        const group = MODEL_GROUPS[gi];
-        // Rotate the first key for every group so failed attempts spread over all keys.
-        const orderedKeys = gi === 0
+      models: for (let mi = 0; mi < MODEL_LIST.length; mi += 1) {
+        const model = MODEL_LIST[mi];
+        // Rotate the first key for every model so failed attempts spread over all keys.
+        const orderedKeys = mi === 0
           ? baseOrderedKeys
-          : [...baseOrderedKeys.slice(gi % baseOrderedKeys.length), ...baseOrderedKeys.slice(0, gi % baseOrderedKeys.length)];
+          : [...baseOrderedKeys.slice(mi % baseOrderedKeys.length), ...baseOrderedKeys.slice(0, mi % baseOrderedKeys.length)];
         let anyKeyLeft = false;
         for (const key of orderedKeys) {
           if (rejectedKeys.has(key) || limitedKeys.has(key)) continue;
           anyKeyLeft = true;
           const remaining = phaseDeadline - Date.now();
-          if (remaining < 3000) {
+          if (remaining < 2000) {
             lastCode = 'AI_TIMEOUT';
             lastError = 'The AI request ran out of time.';
             openRouterError = lastError;
-            break groups;
+            break models;
           }
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), Math.min(AI_TIMEOUT_MS, remaining));
+          const timer = setTimeout(() => controller.abort(), Math.min(OPENROUTER_TIMEOUT_MS, remaining));
           try {
-            // OpenRouter tries the free models in order by itself when `models` is sent.
-            // Only free models are listed, so the request cannot fall back to a paid model.
             const res = await fetch(OPENROUTER_URL, {
               method: 'POST',
               signal: controller.signal,
@@ -578,8 +574,7 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
                 'X-Title': 'RUVANTIR SALES AI',
               },
               body: JSON.stringify({
-                model: group[0],
-                models: group,
+                model,
                 messages: options.messages,
                 temperature: options.temperature,
                 max_tokens: options.maxTokens,
@@ -592,7 +587,7 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
             } catch {
               body = {};
             }
-            lastModel = cleanText(body.model, 160) || group[0];
+            lastModel = cleanText(body.model, 160) || model;
             if (res.status === 401 || res.status === 403) {
               rejectedKeys.add(key);
               setKeyCooldown(key, null, 'rejected', 10 * 60_000);
@@ -603,8 +598,8 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
             }
             if (!res.ok) {
               const providerError = readProviderError(body, `OpenRouter returned ${res.status}.`);
-              // Platform 429/402 limits belong to the key. Upstream 429 limits belong to one group
-              // of models; in that case try the next group of free models.
+              // Platform 429/402 limits belong to the key. Upstream 429 limits belong to the
+              // model only: do not mark the key dead, move to the next free model.
               if ((res.status === 429 && !providerError.upstream) || res.status === 402) {
                 limitedKeys.add(key);
                 setKeyCooldown(key, res, providerError.message, res.status === 402 ? 5 * 60_000 : 60_000);
@@ -613,10 +608,10 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
                 openRouterError = lastError;
                 continue;
               }
-              lastCode = providerError.upstream || res.status === 429 ? 'MODEL_BUSY' : 'MODEL_UNAVAILABLE';
+              lastCode = providerError.upstream || res.status === 429 || res.status >= 500 ? 'MODEL_BUSY' : 'MODEL_UNAVAILABLE';
               lastError = providerError.message;
               openRouterError = lastError;
-              lastModel = group[0];
+              lastModel = model;
               break;
             }
             if (body.error) {
@@ -624,7 +619,7 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
               lastCode = providerError.upstream ? 'MODEL_BUSY' : 'MODEL_UNAVAILABLE';
               lastError = providerError.message;
               openRouterError = lastError;
-              lastModel = group[0];
+              lastModel = model;
               break;
             }
             const choices = body.choices as { message?: { content?: string } }[] | undefined;
@@ -634,7 +629,7 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
               lastCode = 'INVALID_AI_RESPONSE';
               lastError = 'The AI model returned an invalid response.';
               openRouterError = lastError;
-              lastModel = group[0];
+              lastModel = model;
               break;
             }
             const usage = (body.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number };
@@ -650,14 +645,14 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
             lastCode = isTimeout ? 'AI_TIMEOUT' : 'MODEL_UNAVAILABLE';
             lastError = isTimeout ? 'The AI model timed out.' : 'Could not reach OpenRouter.';
             openRouterError = lastError;
-            if (isTimeout) break groups;
-            break; // go to the next group of models
+            lastModel = model;
+            break; // a slow or unreachable model must not block the next free model
           } finally {
             clearTimeout(timer);
           }
         }
-        // Every key was rejected or rate-limited: more model groups cannot help.
-        if (!anyKeyLeft) break groups;
+        // Every key was rejected or rate-limited: more models cannot help.
+        if (!anyKeyLeft) break models;
       }
     }
   }
