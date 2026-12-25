@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Bot, Send, Trash2, Sparkles, CheckCircle2, XCircle, Database, MessageSquareText, Pencil } from 'lucide-react';
+import { Bot, Send, Trash2, Sparkles, CheckCircle2, XCircle, Database, MessageSquareText, Pencil, Copy, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
@@ -157,6 +157,66 @@ export default function Assistant() {
         .single();
       if (saveAiError) throw saveAiError;
       setMessages((prev) => prev.map((m) => (m.id === replyLocalId ? (savedAi as ChatMessage) : m)));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const copyMessage = async (content: string) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      toast('Message copied.');
+    } catch {
+      toast('Could not copy this message on this browser.', 'error');
+    }
+  };
+
+  const retryMessage = async (message: ChatMessage) => {
+    if (!workspace || !sending === false) return;
+    const messageIndex = messages.findIndex((item) => item.id === message.id);
+    const previousUser = messages.slice(0, messageIndex).map((item, index) => ({ item, index })).reverse()
+      .find(({ item }) => item.role === 'user');
+    if (!previousUser) return;
+    const history = messages.slice(0, previousUser.index + 1)
+      .filter((item) => item.content.trim())
+      .slice(-20)
+      .map((item) => ({ role: item.role, content: item.content }));
+    setError('');
+    setSending(true);
+    try {
+      const res = await askAssistant(workspace.id, history);
+      if (!res.ok) throw new Error(res.error || 'RUVANTIR AI could not retry this answer.');
+      const reply = (res.data?.reply ?? '').trim();
+      if (!reply) throw new Error('RUVANTIR AI returned an empty answer. Try again.');
+      const action = res.data?.action ?? null;
+      const localId = `local-ai-retry-${Date.now()}`;
+      const draft: ChatMessage = {
+        id: localId,
+        role: 'assistant',
+        content: reply,
+        model: res.raw?.model || res.model || '',
+        created_at: new Date().toISOString(),
+        action,
+        action_status: action ? 'pending' : 'none',
+      };
+      setMessages((prev) => [...prev, draft]);
+      const { data: saved, error: saveError } = await supabase
+        .from('assistant_messages')
+        .insert({
+          workspace_id: workspace.id,
+          user_id: user?.id,
+          role: 'assistant',
+          content: reply,
+          model: draft.model,
+          action: action ?? null,
+          action_status: action ? 'pending' : 'none',
+        })
+        .select('id, role, content, model, created_at, action, action_status')
+        .single();
+      if (saveError) throw saveError;
+      setMessages((prev) => prev.map((item) => item.id === localId ? (saved as ChatMessage) : item));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -394,9 +454,23 @@ export default function Assistant() {
             {messages.map((m) => (
               <article key={m.id} className={`chat-msg chat-msg-${m.role}`}>
                 <div dir="auto" className="chat-msg-content">{m.content}</div>
-                <span className="chat-msg-meta">
-                  {m.role === 'user' ? 'You' : 'RUVANTIR AI'} · {formatDateTime(m.created_at)}
-                </span>
+                <div className="chat-msg-footer">
+                  <span className="chat-msg-meta">
+                    {m.role === 'user' ? 'You' : 'RUVANTIR AI'}
+                    {m.model ? ` · ${m.model}` : ''}
+                    {' · '}{formatDateTime(m.created_at)}
+                  </span>
+                  <div className="chat-msg-tools">
+                    <button type="button" className="chat-tool-btn" aria-label="Copy message" title="Copy message" onClick={() => void copyMessage(m.content)}>
+                      <Copy size={14} />
+                    </button>
+                    {m.role === 'assistant' ? (
+                      <button type="button" className="chat-tool-btn" aria-label="Regenerate answer" title="Regenerate answer" disabled={sending} onClick={() => void retryMessage(m)}>
+                        <RefreshCw size={14} />
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
 
                 {m.role === 'assistant' && m.action ? (
                   <div className="card assistant-action">
