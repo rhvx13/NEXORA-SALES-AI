@@ -55,7 +55,7 @@ const DISCOVERY_PER_HOUR = Number(Deno.env.get('DISCOVERY_RATE_LIMIT_PER_HOUR') 
 const AI_TIMEOUT_MS = 15000;
 const OPENROUTER_TIMEOUT_MS = 7000;
 const OPENROUTER_PHASE_MS = 12000;
-const AI_TOTAL_BUDGET_MS = 32000;
+const AI_TOTAL_BUDGET_MS = 90000;
 // Free no-key providers. Kilo Gateway is tried first, then OpenRouter with the user's keys,
 // then Pollinations as a last resort. Every provider can be disabled with an env flag.
 const KILO_URL = 'https://ai-gateway.kilo.ai/api/v1/chat/completions';
@@ -65,8 +65,8 @@ const KILO_MODELS = [
   'nvidia/nemotron-3.5-lightning:free',
 ];
 const KILO_ENABLED = (Deno.env.get('KILO_ENABLED') ?? 'true').trim().toLowerCase() !== 'false';
-const KILO_TIMEOUT_MS = 7000;
-const KILO_PHASE_MS = 10000;
+const KILO_TIMEOUT_MS = 60000;
+const KILO_PHASE_MS = 65000;
 const POLLINATIONS_URL = 'https://text.pollinations.ai/openai';
 const POLLINATIONS_MODEL = (Deno.env.get('POLLINATIONS_MODEL') ?? 'openai-fast').trim() || 'openai-fast';
 const POLLINATIONS_ENABLED = (Deno.env.get('POLLINATIONS_ENABLED') ?? 'true').trim().toLowerCase() !== 'false';
