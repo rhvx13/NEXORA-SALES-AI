@@ -18,9 +18,9 @@ function isExplicitConfirmation(value: string): boolean {
   const normalized = value
     .normalize('NFKC')
     .toLowerCase()
-    .replace(/[\\u064B-\\u065F\\u0670]/g, '')
+    .replace(/[\u064B-\u065F\u0670]/g, '')
     .replace(/[،,.!?؟؛:]+/g, ' ')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
   const exact = new Set([
     'yes', 'y', 'yeah', 'yep', 'yes please', 'confirm', 'confirmed', 'start',
@@ -32,8 +32,8 @@ function isExplicitConfirmation(value: string): boolean {
     'نعم ابدا دابا', 'نعم ابدأ دابا', 'يلا', 'توكل', 'كمل', 'كمل دابا',
   ]);
   if (exact.has(normalized)) return true;
-  return /^(نعم|ايوه|أيوة|ايوا|موافق|واخا|حاضر)\\s+(ابدا|ابدأ|بدا|انطلق|نفذ|نفّذ|كمل)(\\s+دابا)?$/.test(normalized)
-    || /^(yes|yeah|yep|oui)\\s+(start|proceed|go ahead|lance)(\\s+now)?$/.test(normalized);
+  return /^(نعم|ايوه|أيوة|ايوا|موافق|واخا|حاضر)\s+(ابدا|ابدأ|بدا|انطلق|نفذ|نفّذ|كمل)(\s+دابا)?$/.test(normalized)
+    || /^(yes|yeah|yep|oui)\s+(start|proceed|go ahead|lance)(\s+now)?$/.test(normalized);
 }
 
 function renderInlineMarkdown(value: string): React.ReactNode[] {
