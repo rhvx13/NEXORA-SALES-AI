@@ -11,7 +11,7 @@ import { LANGUAGES, type AiUsageLog, type Integration, type Language } from '../
 import { Badge, Field, Notice, PageHeader, Spinner } from '../components/ui';
 
 const PROVIDERS = [
-  { id: 'openrouter', name: 'OpenRouter (AI drafts)', enables: 'AI lead analysis, offers, messages, replies and follow-ups.', requirement: 'Set one or more OpenRouter keys in Supabase Edge Function secrets (OPENROUTER_API_KEY, OPENROUTER_API_KEY_1, …). Free models only, with automatic key and model fallback.', free: true },
+  { id: 'openrouter', name: 'OpenRouter (AI drafts)', enables: 'AI lead analysis, offers, messages, replies and follow-ups.', requirement: 'Set one or more OpenRouter keys in Supabase Edge Function secrets (OPENROUTER_API_KEY, OPENROUTER_API_KEY_1, …). OpenRouter tries all free models in one request with automatic key fallback. If it is busy, a free no-key backup provider is tried. Set POLLINATIONS_ENABLED=false to turn the backup off.', free: true },
   { id: 'email', name: 'Email sending', enables: 'Automatic email delivery after approval.', requirement: 'Needs an email provider (SMTP or API) connected server-side. Not configured: use Copy + Open email + Mark as manually sent.', free: false },
   { id: 'whatsapp', name: 'WhatsApp Business', enables: 'Automatic WhatsApp delivery after approval.', requirement: 'Needs WhatsApp Business API access from Meta. Not configured: manual workflow only.', free: false },
   { id: 'instagram', name: 'Instagram messaging', enables: 'Receive client DMs, prepare an AI reply and send it after your approval.', requirement: 'Official Meta Instagram API with Instagram Login. Add Supabase Edge Function secrets: META_INSTAGRAM_ACCESS_TOKEN, META_INSTAGRAM_ACCOUNT_ID, META_INSTAGRAM_VERIFY_TOKEN, META_APP_SECRET. First contact to a client who never messaged you stays manual because Meta API does not allow it.', free: true },
@@ -274,7 +274,7 @@ export default function SettingsPage() {
           <Field label="Default follow-up delay (days)" htmlFor="set-days" hint="Used as the default due date for new follow-ups. 1–60 days.">
             <input id="set-days" type="number" min={1} max={60} value={followUpDays} onChange={(e) => setFollowUpDays(e.target.value)} />
           </Field>
-          <Field label="Daily AI request limit" htmlFor="set-limit" hint="Per workspace, UTC day. 1–500. Free OpenRouter models also have their own limits.">
+          <Field label="Daily AI request limit" htmlFor="set-limit" hint="Per workspace, UTC day. 1–500. Free AI providers also have their own limits.">
             <input id="set-limit" type="number" min={1} max={500} value={dailyLimit} onChange={(e) => setDailyLimit(e.target.value)} />
           </Field>
           <Field label="Minimum lead qualification score" htmlFor="set-score" hint="Leads below this score are not shown as qualified. 0–100.">
@@ -339,7 +339,7 @@ export default function SettingsPage() {
                 </div>
                 <p className="small">{p.requirement}</p>
                 {isAi && aiStatus?.models?.length ? (
-                  <p className="muted small">Free model order: {aiStatus.models.join(' → ')}</p>
+                  <p className="muted small">Free model order: {aiStatus.models.join(' → ')} → free backup provider (when needed)</p>
                 ) : null}
                 {isAi && aiStatus?.keys ? (
                   <p className="muted small">Connected AI keys: {aiStatus.keys}</p>
