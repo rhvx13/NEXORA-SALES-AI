@@ -1290,6 +1290,10 @@ async function runAssistantChat(
   if (!outcome.ok) return outcome;
   let action = outcome.value.action;
   const actionToValidate = action;
+  if (actionToValidate?.type === 'create_lead') {
+    const recentUserText = history.filter((item) => item.role === 'user').slice(-4).map((item) => item.content.toLowerCase()).join(' ');
+    if (!recentUserText.includes(actionToValidate.lead.business_name.toLowerCase())) action = null;
+  }
   if (actionToValidate?.type === 'update_lead' || actionToValidate?.type === 'create_message') {
     const targetId = actionToValidate.lead_id;
     const target = context.leads.find((lead) => lead.id === targetId);
