@@ -138,7 +138,7 @@ export default function Assistant() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [input, setInput] = useState('');
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
     if (!workspace || !user) {
@@ -169,7 +169,9 @@ export default function Assistant() {
   }, [load]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    const thread = threadRef.current;
+    if (!thread) return;
+    thread.scrollTo({ top: thread.scrollHeight, behavior: 'smooth' });
   }, [messages, sending]);
 
   const sendMessage = async (e?: FormEvent) => {
@@ -558,7 +560,7 @@ export default function Assistant() {
         {loading ? (
           <div className="assistant-loading"><Spinner label="Loading your conversation…" /></div>
         ) : (
-          <div className="assistant-thread" aria-live="polite">
+          <div ref={threadRef} className="assistant-thread" aria-live="polite">
             {messages.length === 0 && !sending ? (
               <div className="assistant-welcome">
                 <div className="assistant-welcome-icon"><Sparkles size={25} /></div>
@@ -664,7 +666,6 @@ export default function Assistant() {
                 </div>
               </div>
             ) : null}
-            <div ref={endRef} />
           </div>
         )}
 
