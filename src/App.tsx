@@ -5,7 +5,6 @@ import Layout from './components/Layout';
 import { PageLoader } from './components/ui';
 import AuthPages from './pages/AuthPages';
 import Dashboard from './pages/Dashboard';
-import Assistant from './pages/Assistant';
 import Discovery from './pages/Discovery';
 import Leads from './pages/Leads';
 import LeadDetail from './pages/LeadDetail';
@@ -80,7 +79,6 @@ function AppRoutes() {
         }
       >
         <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/assistant" element={<Assistant />} />
         <Route path="/discovery" element={<Discovery />} />
         <Route path="/leads" element={<Leads />} />
         <Route path="/leads/:id" element={<LeadDetail />} />
