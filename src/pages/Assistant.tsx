@@ -5,7 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
 import { askAssistant, type AssistantAction } from '../lib/ai';
 import { formatDateTime } from '../lib/format';
-import { Notice, PageHeader, Spinner } from '../components/ui';
+import { Notice, Spinner } from '../components/ui';
 import { logAudit, logClientActivity, pushNotification } from '../lib/audit';
 import { scoreLead } from '../lib/scoring';
 import { errorMessage, validateLeadInput, validateMessageInput } from '../lib/validation';
@@ -412,39 +412,47 @@ export default function Assistant() {
   };
 
   return (
-    <div className="page">
-      <PageHeader
-        title="RUVANTIR AI"
-        subtitle="Your workspace-aware sales assistant for prospecting, lead management and outreach drafts."
-        actions={
-          messages.length > 0 ? (
-            <button type="button" className="btn btn-ghost" onClick={() => void clearChat()}>
-              <Trash2 size={16} /> Clear chat
+    <div className="page assistant-page">
+      <header className="assistant-topbar">
+        <div className="assistant-brand">
+          <div className="assistant-brand-icon"><Bot size={21} /></div>
+          <div>
+            <h1>RUVANTIR AI</h1>
+            <p>Your sales workspace assistant</p>
+          </div>
+        </div>
+        <div className="assistant-top-actions">
+          <span className="assistant-context-pill"><span className="assistant-status-dot" /> Workspace context</span>
+          {messages.length > 0 ? (
+            <button type="button" className="assistant-clear-btn" onClick={() => void clearChat()}>
+              <Trash2 size={15} /> <span>Clear chat</span>
             </button>
-          ) : null
-        }
-      />
+          ) : null}
+        </div>
+      </header>
 
-      <Notice tone="info">
-        RUVANTIR AI can use your workspace records to suggest lead creation, safe lead updates and outreach drafts. Every data change requires your confirmation. Outreach drafts go to Approval Center and are never sent by the assistant.
-      </Notice>
+      <div className="assistant-safety-note">
+        <span className="assistant-note-icon"><CheckCircle2 size={15} /></span>
+        <span>AI suggestions only. You approve every lead change and outreach draft before it is saved. Nothing is sent automatically.</span>
+      </div>
 
       {error ? <Notice tone="danger">{error}</Notice> : null}
 
-      <section className="card assistant-chat">
+      <section className="assistant-shell">
         {loading ? (
-          <Spinner label="Loading your chat…" />
+          <div className="assistant-loading"><Spinner label="Loading your conversation…" /></div>
         ) : (
-          <div className="assistant-messages" aria-live="polite">
+          <div className="assistant-thread" aria-live="polite">
             {messages.length === 0 && !sending ? (
-              <div className="assistant-empty">
-                <div className="empty-icon"><Bot size={22} /></div>
-                <h3>Start a conversation with RUVANTIR AI</h3>
-                <p className="muted small">Ask about your leads, offers and sales workflow, or ask RUVANTIR AI to prepare a change for your confirmation.</p>
-                <div className="chat-suggestions">
+              <div className="assistant-welcome">
+                <div className="assistant-welcome-icon"><Sparkles size={25} /></div>
+                <span className="assistant-eyebrow">YOUR SALES COPILOT</span>
+                <h2>What can we work on?</h2>
+                <p>Ask about your leads, explore a sales idea, or prepare a message for review.</p>
+                <div className="assistant-prompt-grid">
                   {SUGGESTIONS.map((s) => (
-                    <button key={s} type="button" className="chat-suggestion" onClick={() => setInput(s)}>
-                      <Sparkles size={13} /> {s}
+                    <button key={s} type="button" className="assistant-prompt-card" onClick={() => setInput(s)}>
+                      <span>{s}</span><span className="assistant-prompt-arrow">↗</span>
                     </button>
                   ))}
                 </div>
@@ -452,15 +460,18 @@ export default function Assistant() {
             ) : null}
 
             {messages.map((m) => (
-              <article key={m.id} className={`chat-msg chat-msg-${m.role}`}>
-                <div dir="auto" className="chat-msg-content">{m.content}</div>
-                <div className="chat-msg-footer">
-                  <span className="chat-msg-meta">
-                    {m.role === 'user' ? 'You' : 'RUVANTIR AI'}
-                    {m.model ? ` · ${m.model}` : ''}
-                    {' · '}{formatDateTime(m.created_at)}
-                  </span>
-                  <div className="chat-msg-tools">
+              <article key={m.id} className={`assistant-message-row assistant-message-row-${m.role}`}>
+                <div className={`assistant-message-avatar assistant-message-avatar-${m.role}`}>
+                  {m.role === 'assistant' ? <Bot size={17} /> : 'Y'}
+                </div>
+                <div className="assistant-message-main">
+                  <div className="assistant-message-heading">
+                    <strong>{m.role === 'user' ? 'You' : 'RUVANTIR AI'}</strong>
+                    {m.model ? <span>{m.model}</span> : null}
+                    <time>{formatDateTime(m.created_at)}</time>
+                  </div>
+                  <div dir="auto" className="assistant-message-content">{m.content}</div>
+                  <div className="assistant-message-tools">
                     <button type="button" className="chat-tool-btn" aria-label="Copy message" title="Copy message" onClick={() => void copyMessage(m.content)}>
                       <Copy size={14} />
                     </button>
@@ -470,89 +481,98 @@ export default function Assistant() {
                       </button>
                     ) : null}
                   </div>
-                </div>
 
-                {m.role === 'assistant' && m.action ? (
-                  <div className="card assistant-action">
-                    <div className="card-head">
-                      <h3>
-                        {m.action.type === 'create_lead' ? <Database size={16} /> : m.action.type === 'update_lead' ? <Pencil size={16} /> : <MessageSquareText size={16} />}
-                        {' '}{actionTitle(m.action)}
-                      </h3>
-                      <span className="muted small">
-                        {m.action_status === 'completed' ? 'Completed' : m.action_status === 'dismissed' ? 'Dismissed' : m.action_status === 'processing' ? 'Processing…' : 'Awaiting your confirmation'}
-                      </span>
-                    </div>
-                    <p className="muted small">{actionDescription(m.action)}</p>
-                    {m.action.type === 'create_message' ? (
-                      <>
-                        {m.action.subject ? <strong>{m.action.subject}</strong> : null}
-                        <p className="pre-line" dir="auto">{m.action.body}</p>
-                        <p className="muted small">This creates a pending draft only. It does not send a message or approve it.</p>
-                      </>
-                    ) : m.action.type === 'create_lead' ? (
-                      <>
-                        <div className="assistant-action-preview">
-                          {Object.entries(m.action.lead).filter(([, value]) => value.trim()).map(([key, value]) => (
-                            <p key={key}><strong>{key.replaceAll('_', ' ')}:</strong> {value}</p>
-                          ))}
-                          <p><strong>Verification:</strong> Unverified</p>
-                          <p><strong>Status:</strong> New</p>
-                        </div>
-                        <p className="muted small">Check every detail. The record will be saved as New and Unverified.</p>
-                      </>
-                    ) : (
-                      <>
-                        <div className="assistant-action-preview">
-                          {Object.entries(m.action.updates).map(([key, value]) => (
-                            <p key={key}><strong>{key.replaceAll('_', ' ')}:</strong> {value || '(clear this field)'}</p>
-                          ))}
-                        </div>
-                        <p className="muted small">Only the listed lead details will be changed. Sensitive status and opt-out settings cannot be changed here.</p>
-                      </>
-                    )}
-                    {m.action_status === 'pending' ? (
-                      <div className="row gap wrap">
-                        <button type="button" className="btn btn-primary btn-sm" onClick={() => void confirmAction(m)}>
-                          <CheckCircle2 size={15} /> Confirm action
-                        </button>
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void dismissAction(m)}>
-                          <XCircle size={15} /> Dismiss
-                        </button>
+                  {m.role === 'assistant' && m.action ? (
+                    <div className="card assistant-action">
+                      <div className="card-head">
+                        <h3>
+                          {m.action.type === 'create_lead' ? <Database size={16} /> : m.action.type === 'update_lead' ? <Pencil size={16} /> : <MessageSquareText size={16} />}
+                          {' '}{actionTitle(m.action)}
+                        </h3>
+                        <span className="muted small">
+                          {m.action_status === 'completed' ? 'Completed' : m.action_status === 'dismissed' ? 'Dismissed' : m.action_status === 'processing' ? 'Processing…' : 'Awaiting your confirmation'}
+                        </span>
                       </div>
-                    ) : null}
-                  </div>
-                ) : null}
+                      <p className="muted small">{actionDescription(m.action)}</p>
+                      {m.action.type === 'create_message' ? (
+                        <>
+                          {m.action.subject ? <strong>{m.action.subject}</strong> : null}
+                          <p className="pre-line" dir="auto">{m.action.body}</p>
+                          <p className="muted small">This creates a pending draft only. It does not send a message or approve it.</p>
+                        </>
+                      ) : m.action.type === 'create_lead' ? (
+                        <>
+                          <div className="assistant-action-preview">
+                            {Object.entries(m.action.lead).filter(([, value]) => value.trim()).map(([key, value]) => (
+                              <p key={key}><strong>{key.replaceAll('_', ' ')}:</strong> {value}</p>
+                            ))}
+                            <p><strong>Verification:</strong> Unverified</p>
+                            <p><strong>Status:</strong> New</p>
+                          </div>
+                          <p className="muted small">Check every detail. The record will be saved as New and Unverified.</p>
+                        </>
+                      ) : (
+                        <>
+                          <div className="assistant-action-preview">
+                            {Object.entries(m.action.updates).map(([key, value]) => (
+                              <p key={key}><strong>{key.replaceAll('_', ' ')}:</strong> {value || '(clear this field)'}</p>
+                            ))}
+                          </div>
+                          <p className="muted small">Only the listed lead details will be changed. Sensitive status and opt-out settings cannot be changed here.</p>
+                        </>
+                      )}
+                      {m.action_status === 'pending' ? (
+                        <div className="row gap wrap">
+                          <button type="button" className="btn btn-primary btn-sm" onClick={() => void confirmAction(m)}>
+                            <CheckCircle2 size={15} /> Confirm action
+                          </button>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void dismissAction(m)}>
+                            <XCircle size={15} /> Dismiss
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
               </article>
             ))}
 
             {sending ? (
-              <div className="chat-msg chat-msg-assistant chat-msg-pending">
-                <span className="chat-typing"><Spinner label="RUVANTIR AI is thinking…" /></span>
+              <div className="assistant-message-row assistant-message-row-assistant">
+                <div className="assistant-message-avatar assistant-message-avatar-assistant"><Bot size={17} /></div>
+                <div className="assistant-message-main">
+                  <div className="assistant-message-heading"><strong>RUVANTIR AI</strong><span>Thinking</span></div>
+                  <div className="assistant-thinking"><span /><span /><span /></div>
+                </div>
               </div>
             ) : null}
             <div ref={endRef} />
           </div>
         )}
 
-        <form className="chat-composer" onSubmit={(e) => void sendMessage(e)}>
-          <textarea
-            id="assistant-input"
-            aria-label="Message RUVANTIR AI"
-            rows={2}
-            dir="auto"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={onComposerKeyDown}
-            placeholder="Ask RUVANTIR AI… (Enter to send, Shift+Enter for a new line)"
-            disabled={sending || loading}
-            maxLength={4000}
-          />
-          <button type="submit" className="btn btn-primary" disabled={sending || loading || !input.trim()}>
-            <Send size={16} /> {sending ? 'Sending…' : 'Send'}
-          </button>
-        </form>
-        <p className="muted small">Chat history is saved per user and workspace. AI requests count toward the daily limit in Settings.</p>
+        <div className="assistant-composer-area">
+          <form className="assistant-composer" onSubmit={(e) => void sendMessage(e)}>
+            <textarea
+              id="assistant-input"
+              aria-label="Message RUVANTIR AI"
+              rows={2}
+              dir="auto"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={onComposerKeyDown}
+              placeholder="Message RUVANTIR AI…"
+              disabled={sending || loading}
+              maxLength={4000}
+            />
+            <button type="submit" className="assistant-send-btn" aria-label="Send message" disabled={sending || loading || !input.trim()}>
+              <Send size={18} />
+            </button>
+          </form>
+          <div className="assistant-composer-caption">
+            <span>Enter to send · Shift + Enter for a new line</span>
+            <span>AI can make mistakes. Review suggestions before confirming.</span>
+          </div>
+        </div>
       </section>
     </div>
   );
