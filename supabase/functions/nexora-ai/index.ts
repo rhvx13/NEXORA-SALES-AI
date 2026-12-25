@@ -53,8 +53,8 @@ const RATE_PER_MIN = Number(Deno.env.get('AI_RATE_LIMIT_PER_MIN') ?? '12');
 const DEFAULT_DAILY_LIMIT = Number(Deno.env.get('AI_DAILY_LIMIT') ?? '60');
 const DISCOVERY_PER_HOUR = Number(Deno.env.get('DISCOVERY_RATE_LIMIT_PER_HOUR') ?? '12');
 const AI_TIMEOUT_MS = 15000;
-const OPENROUTER_TIMEOUT_MS = 7000;
-const OPENROUTER_PHASE_MS = 12000;
+const OPENROUTER_TIMEOUT_MS = 6000;
+const OPENROUTER_PHASE_MS = 30000;
 const AI_TOTAL_BUDGET_MS = 90000;
 // Free no-key providers. Kilo Gateway is tried first, then OpenRouter with the user's keys,
 // then Pollinations as a last resort. Every provider can be disabled with an env flag.
@@ -65,8 +65,8 @@ const KILO_MODELS = [
   'nvidia/nemotron-3.5-lightning:free',
 ];
 const KILO_ENABLED = (Deno.env.get('KILO_ENABLED') ?? 'true').trim().toLowerCase() !== 'false';
-const KILO_TIMEOUT_MS = 60000;
-const KILO_PHASE_MS = 65000;
+const KILO_TIMEOUT_MS = 10000;
+const KILO_PHASE_MS = 30000;
 const POLLINATIONS_URL = 'https://text.pollinations.ai/openai';
 const POLLINATIONS_MODEL = (Deno.env.get('POLLINATIONS_MODEL') ?? 'openai-fast').trim() || 'openai-fast';
 const POLLINATIONS_ENABLED = (Deno.env.get('POLLINATIONS_ENABLED') ?? 'true').trim().toLowerCase() !== 'false';
@@ -679,11 +679,9 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
     for (const model of KILO_MODELS) {
       const remaining = phaseDeadline - Date.now();
       if (remaining < 1500) {
-        return {
-          ok: false, code: 'AI_TIMEOUT',
-          error: 'Kilo did not finish within the request window. No fallback model was started; retry the same request.',
-          httpStatus: 504, model: lastModel || model,
-        };
+        kiloError = kiloError || 'Kilo phase time budget exhausted.';
+        lastCode = 'AI_TIMEOUT';
+        break;
       }
       const attempt = await attemptChat(
         KILO_URL,
@@ -694,11 +692,11 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
       );
       lastModel = attempt.model || model;
       if (attempt.timedOut) {
-        return {
-          ok: false, code: 'AI_TIMEOUT',
-          error: 'Kilo timed out while processing. No other model was started, because a timeout does not prove that the model is out of quota or unavailable. Please retry.',
-          httpStatus: 504, model: lastModel,
-        };
+        // A timeout is not proof of quota exhaustion, but it is safe to try a
+        // different model/provider. Never retry the same model in this request.
+        lastCode = 'AI_TIMEOUT';
+        lastError = kiloError = `Kilo model ${model} timed out.`;
+        continue;
       }
       if (attempt.ok) {
         const value = attempt.content ? options.parse(attempt.content) : null;
@@ -761,11 +759,9 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
           anyKeyLeft = true;
           const remaining = phaseDeadline - Date.now();
           if (remaining < 1500) {
-            return {
-              ok: false, code: 'AI_TIMEOUT',
-              error: 'OpenRouter did not finish within the request window. No fallback provider was started; retry the same request.',
-              httpStatus: 504, model: lastModel || model,
-            };
+            lastCode = 'AI_TIMEOUT';
+            openRouterError = openRouterError || 'OpenRouter phase time budget exhausted.';
+            break models;
           }
           const attempt = await attemptChat(
             OPENROUTER_URL,
@@ -780,11 +776,12 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
           );
           lastModel = attempt.model || model;
           if (attempt.timedOut) {
-            return {
-              ok: false, code: 'AI_TIMEOUT',
-              error: 'OpenRouter timed out while processing. No other model was started, because a timeout does not prove that the model is out of quota or unavailable. Please retry.',
-              httpStatus: 504, model: lastModel,
-            };
+            // Do not retry this model/key pair; continue with another key and
+            // then another free model while the shared phase budget remains.
+            lastCode = 'AI_TIMEOUT';
+            lastError = attempt.errorMessage || 'OpenRouter request timed out.';
+            openRouterError = lastError;
+            continue;
           }
           if (attempt.ok) {
             const value = attempt.content ? options.parse(attempt.content) : null;
