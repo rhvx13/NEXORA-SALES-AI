@@ -14,6 +14,28 @@ import { errorMessage, validateLeadInput, validateMessageInput } from '../lib/va
 type ActionStatus = 'none' | 'pending' | 'processing' | 'completed' | 'dismissed';
 
 
+function isExplicitConfirmation(value: string): boolean {
+  const normalized = value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\\u064B-\\u065F\\u0670]/g, '')
+    .replace(/[،,.!?؟؛:]+/g, ' ')
+    .replace(/\\s+/g, ' ')
+    .trim();
+  const exact = new Set([
+    'yes', 'y', 'yeah', 'yep', 'yes please', 'confirm', 'confirmed', 'start',
+    'start now', 'go ahead', 'do it', 'proceed', 'run it', "let's go",
+    'oui', 'oui vas y', "d'accord", 'confirme', 'lance',
+    'نعم', 'اي', 'إي', 'اه', 'آه', 'ايوه', 'أيوة', 'ايوا', 'موافق', 'موافقة',
+    'أكد', 'اكد', 'أكد', 'ابدا', 'ابدأ', 'بدا', 'انطلق', 'نفذ', 'نفّذ',
+    'بدا دابا', 'ابدا دابا', 'ابدأ دابا', 'نعم ابدا', 'نعم ابدأ',
+    'نعم ابدا دابا', 'نعم ابدأ دابا', 'يلا', 'توكل', 'كمل', 'كمل دابا',
+  ]);
+  if (exact.has(normalized)) return true;
+  return /^(نعم|ايوه|أيوة|ايوا|موافق|واخا|حاضر)\\s+(ابدا|ابدأ|بدا|انطلق|نفذ|نفّذ|كمل)(\\s+دابا)?$/.test(normalized)
+    || /^(yes|yeah|yep|oui)\\s+(start|proceed|go ahead|lance)(\\s+now)?$/.test(normalized);
+}
+
 function renderInlineMarkdown(value: string): React.ReactNode[] {
   const tokenPattern = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
   return value.split(tokenPattern).filter(Boolean).map((token, index) => {
@@ -189,6 +211,10 @@ export default function Assistant() {
       created_at: new Date().toISOString(),
       action_status: 'none',
     };
+    const pendingActionMessage = [...messages].reverse().find((m) =>
+      m.role === 'assistant' && Boolean(m.action) && m.action_status === 'pending'
+    ) ?? null;
+    const confirmsPendingAction = Boolean(pendingActionMessage && isExplicitConfirmation(text));
     const history = [...messages, userMessage]
       .filter((m) => m.content.trim().length > 0)
       .slice(-20)
@@ -206,6 +232,14 @@ export default function Assistant() {
         .single();
       if (saveUserError) throw saveUserError;
       setMessages((prev) => prev.map((m) => (m.id === localId ? (savedUser as ChatMessage) : m)));
+
+      // A clear natural-language confirmation executes the latest pending proposal
+      // directly. It must not be sent back to the model as a brand-new request.
+      if (confirmsPendingAction && pendingActionMessage) {
+        toast('Confirmation received. Starting the approved action...');
+        await confirmAction(pendingActionMessage, false);
+        return;
+      }
 
       const res = await askAssistant(workspace.id, history);
       if (!res.ok) {
@@ -334,10 +368,10 @@ export default function Assistant() {
     }
   };
 
-  const confirmAction = async (message: ChatMessage) => {
+  async function confirmAction(message: ChatMessage, askForDialog = true) {
     if (!workspace || !user || !message.action || message.action_status !== 'pending') return;
     const action = message.action;
-    if (!window.confirm(`Confirm: ${actionTitle(action)}?`)) return;
+    if (askForDialog && !window.confirm(`Confirm: ${actionTitle(action)}?`)) return;
 
     try {
       const { data: claimed, error: claimError } = await supabase
@@ -503,7 +537,7 @@ export default function Assistant() {
       toast(errorMessage(err), 'error');
       await load();
     }
-  };
+  }
 
   const clearChat = async () => {
     if (!workspace || !user) return;
