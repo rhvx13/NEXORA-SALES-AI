@@ -174,7 +174,7 @@ export default function Assistant() {
   };
 
   const retryMessage = async (message: ChatMessage) => {
-    if (!workspace || !sending === false) return;
+    if (!workspace || !user || sending) return;
     const messageIndex = messages.findIndex((item) => item.id === message.id);
     const previousUser = messages.slice(0, messageIndex).map((item, index) => ({ item, index })).reverse()
       .find(({ item }) => item.role === 'user');
