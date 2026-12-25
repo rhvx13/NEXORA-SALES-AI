@@ -3181,3 +3181,203 @@ input[type='file'] {
   .assistant-send-btn { width: 36px; height: 36px; flex-basis: 36px; }
   .assistant-composer-caption { font-size: 8.5px; }
 }
+
+
+/* RUVANTIR product-wide visual refinement */
+:root {
+  --radius: 18px;
+  --radius-sm: 12px;
+  --border: rgba(158, 174, 201, .12);
+  --border-strong: rgba(158, 174, 201, .22);
+}
+body {
+  background:
+    radial-gradient(900px 520px at 78% -18%, rgba(72, 112, 190, .13), transparent 66%),
+    radial-gradient(760px 460px at -18% 34%, rgba(93, 73, 160, .08), transparent 62%),
+    #080d17;
+}
+.sidebar {
+  background: rgba(10, 16, 29, .97);
+  border-right-color: rgba(170,185,210,.1);
+  backdrop-filter: blur(18px);
+}
+.brand-row { padding: 5px 8px 22px; }
+.brand-mark-logo { width: 38px; height: 38px; }
+.nav-list { gap: 5px; padding: 6px 0; }
+.nav-item {
+  min-height: 42px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  letter-spacing: -.01em;
+}
+.nav-item.nav-active {
+  background: linear-gradient(100deg, rgba(92,132,208,.19), rgba(92,105,165,.09));
+  border-color: rgba(135,160,210,.16);
+  box-shadow: inset 2px 0 0 #8aa9ed;
+}
+.ws-chip {
+  flex-wrap: wrap;
+  background: rgba(255,255,255,.025);
+  border-color: rgba(255,255,255,.07);
+  padding: 10px;
+}
+.ws-label { width: 100%; }
+.ws-chip strong { max-width: 150px; }
+.content { padding: 30px clamp(18px, 3vw, 42px) 64px; }
+.page { gap: 21px; }
+.page-head { align-items: center; margin-bottom: 2px; }
+.page-head h1 { letter-spacing: -.04em; }
+.page-sub { font-size: 13px; color: #9aa8bc; }
+.page-actions { gap: 9px; }
+.btn {
+  border-radius: 11px;
+  min-height: 40px;
+  padding: 9px 14px;
+  font-size: 13px;
+}
+.btn-primary {
+  background: linear-gradient(135deg, #5d83d6, #7186e8);
+  box-shadow: 0 5px 18px rgba(83,119,198,.2);
+}
+.btn-primary:hover:not(:disabled) { box-shadow: 0 8px 22px rgba(83,119,198,.3); }
+.card {
+  background: linear-gradient(155deg, rgba(18,26,41,.96), rgba(13,20,33,.97));
+  border-color: rgba(157,174,201,.11);
+  border-radius: 17px;
+  padding: 21px;
+  box-shadow: 0 12px 34px rgba(0,0,0,.13);
+  transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+.card:hover {
+  border-color: rgba(157,174,201,.2);
+  box-shadow: 0 15px 38px rgba(0,0,0,.18);
+}
+.card-head { margin-bottom: 17px; }
+.card-head h2 { font-size: 14px; letter-spacing: -.015em; }
+.stats-grid { gap: 11px; }
+.stat-card {
+  min-height: 112px;
+  padding: 15px 16px;
+  border-radius: 15px;
+  background: linear-gradient(150deg, rgba(20,29,46,.96), rgba(14,22,36,.98));
+  border-color: rgba(157,174,201,.11);
+}
+.stat-card::before { width: 2px; opacity: .72; }
+.stat-label { font-size: 11px; letter-spacing: .01em; }
+.stat-value { letter-spacing: -.04em; }
+.stat-icon {
+  width: 31px;
+  height: 31px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(255,255,255,.045);
+}
+.bar-list { gap: 13px; }
+.bar-row { gap: 12px; }
+.bar-label { font-size: 12px; color: #aeb9ca; }
+.bar-track {
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(255,255,255,.055);
+  overflow: hidden;
+}
+.bar-fill { border-radius: inherit; }
+.bar-value {
+  min-width: 24px;
+  font-size: 12px;
+  color: #dce4f0;
+  font-variant-numeric: tabular-nums;
+}
+.quick-grid { gap: 9px; }
+.quick-action {
+  min-height: 58px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(255,255,255,.025);
+  border: 1px solid rgba(157,174,201,.1);
+  color: #d9e1ee;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.quick-action:hover {
+  background: rgba(255,255,255,.055);
+  border-color: rgba(157,174,201,.24);
+  transform: translateY(-1px);
+  text-decoration: none;
+}
+.activity-list { gap: 14px; }
+.activity-list li { gap: 12px; }
+.activity-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  box-shadow: 0 0 0 4px rgba(104,139,205,.1);
+}
+.ai-status-card {
+  background: linear-gradient(145deg, rgba(24,35,57,.96), rgba(14,22,36,.98));
+  border-color: rgba(110,145,205,.18);
+}
+input, select, textarea {
+  border-color: rgba(157,174,201,.15);
+  background-color: rgba(7,13,23,.72);
+  border-radius: 11px;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: rgba(126,158,220,.68);
+  box-shadow: 0 0 0 3px rgba(102,137,203,.12);
+  background: rgba(9,16,28,.96);
+}
+.table-wrap, .table-container { border-radius: 14px; }
+table { border-color: rgba(157,174,201,.1); }
+th {
+  color: #aebbd0;
+  background: rgba(255,255,255,.025);
+  font-size: 10px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+td { border-color: rgba(157,174,201,.08); }
+tr:hover td { background: rgba(255,255,255,.018); }
+.notice, .empty-state { border-radius: 14px; }
+@media (min-width: 1500px) {
+  .content { max-width: 1560px; }
+  .stats-grid { gap: 13px; }
+  .stat-card { min-height: 120px; }
+}
+@media (max-width: 1100px) {
+  .content { padding: 24px 20px 50px; }
+  .stats-grid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+}
+@media (max-width: 700px) {
+  .content { padding: 16px 13px 38px; }
+  .page { gap: 15px; }
+  .page-head { gap: 12px; align-items: flex-start; }
+  .page-head h1 { font-size: 23px; }
+  .page-sub { font-size: 12px; line-height: 1.5; }
+  .page-actions { width: 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+  .page-actions .btn { width: 100%; min-width: 0; padding: 8px 9px; font-size: 11px; }
+  .stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .stat-card { min-height: 96px; padding: 12px; border-radius: 13px; }
+  .stat-label { font-size: 10px; }
+  .stat-icon { width: 28px; height: 28px; }
+  .card { padding: 15px; border-radius: 14px; }
+  .card-head { margin-bottom: 13px; }
+  .grid-2 { gap: 12px; }
+  .quick-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .quick-action { min-height: 54px; padding: 10px; font-size: 11px; }
+  .bar-row { gap: 8px; }
+  .bar-label { font-size: 10px; min-width: 68px; }
+  .bar-value { font-size: 11px; }
+  .mobile-top {
+    background: rgba(9,15,27,.94);
+    border-bottom-color: rgba(157,174,201,.1);
+    backdrop-filter: blur(16px);
+  }
+}
+@media (max-width: 420px) {
+  .content { padding-inline: 10px; }
+  .stats-grid { gap: 7px; }
+  .stat-card { padding: 10px; }
+  .page-actions { grid-template-columns: 1fr 1fr; }
+  .card { padding: 13px; }
+}
