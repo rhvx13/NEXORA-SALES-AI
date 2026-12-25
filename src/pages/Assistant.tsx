@@ -417,9 +417,25 @@ export default function Assistant() {
                         <p className="muted small">This creates a pending draft only. It does not send a message or approve it.</p>
                       </>
                     ) : m.action.type === 'create_lead' ? (
-                      <p className="muted small">The record will be saved as New and Unverified. Check every detail before confirming.</p>
+                      <>
+                        <div className="assistant-action-preview">
+                          {Object.entries(m.action.lead).filter(([, value]) => value.trim()).map(([key, value]) => (
+                            <p key={key}><strong>{key.replaceAll('_', ' ')}:</strong> {value}</p>
+                          ))}
+                          <p><strong>Verification:</strong> Unverified</p>
+                          <p><strong>Status:</strong> New</p>
+                        </div>
+                        <p className="muted small">Check every detail. The record will be saved as New and Unverified.</p>
+                      </>
                     ) : (
-                      <p className="muted small">Only the listed lead details will be changed. Sensitive status and opt-out settings cannot be changed here.</p>
+                      <>
+                        <div className="assistant-action-preview">
+                          {Object.entries(m.action.updates).map(([key, value]) => (
+                            <p key={key}><strong>{key.replaceAll('_', ' ')}:</strong> {value || '(clear this field)'}</p>
+                          ))}
+                        </div>
+                        <p className="muted small">Only the listed lead details will be changed. Sensitive status and opt-out settings cannot be changed here.</p>
+                      </>
                     )}
                     {m.action_status === 'pending' ? (
                       <div className="row gap wrap">
