@@ -36,6 +36,30 @@ function isExplicitConfirmation(value: string): boolean {
     || /^(yes|yeah|yep|oui)\s+(start|proceed|go ahead|lance)(\s+now)?$/.test(normalized);
 }
 
+function inferPendingSearchAction(message: ChatMessage): AssistantAction | null {
+  if (message.role !== 'assistant' || message.action) return null;
+  if (['completed', 'dismissed', 'processing'].includes(message.action_status || '')) return null;
+  const content = message.content;
+  if (!/(?:سأقترح|أقترح|propose|search proposal)/i.test(content)) return null;
+  if (!/(?:ينتظر تأكيد|تأكيدك النهائي|awaiting.{0,30}confirm)/i.test(content)) return null;
+  const match = content.match(/(?:عملاء محتملين في|prospects in)\\s*([^()]+?)\\s*\\(category:\\s*([a-z_]+)/i);
+  if (!match) return null;
+  const location = match[1].trim().split(/[،,]/).map((part) => part.trim()).filter(Boolean);
+  if (location.length < 2) return null;
+  const category = match[2].toLowerCase();
+  const allowed = ['all', 'food', 'restaurant', 'cafe', 'fast_food', 'bakery', 'bar', 'ice_cream', 'other'];
+  if (!allowed.includes(category)) return null;
+  const target = content.match(/target_type:\\s*([^)]+)/i)?.[1]?.trim() || 'Local businesses needing digital services';
+  return {
+    type: 'search_public_leads',
+    city: location[0],
+    country: location.slice(1).join(', '),
+    category,
+    keywords: '',
+    target_type: target.toLowerCase() === 'business' ? 'Local businesses needing digital services' : target,
+  };
+}
+
 function renderInlineMarkdown(value: string): React.ReactNode[] {
   const tokenPattern = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
   return value.split(tokenPattern).filter(Boolean).map((token, index) => {
@@ -211,10 +235,17 @@ export default function Assistant() {
       created_at: new Date().toISOString(),
       action_status: 'none',
     };
-    const pendingActionMessage = [...messages].reverse().find((m) =>
-      m.role === 'assistant' && Boolean(m.action) && m.action_status === 'pending'
+    const latestProposal = [...messages].reverse().find((m) =>
+      m.role === 'assistant' && (
+        (Boolean(m.action) && m.action_status === 'pending') ||
+        (!m.action && Boolean(inferPendingSearchAction(m)))
+      )
     ) ?? null;
-    const confirmsPendingAction = Boolean(pendingActionMessage && isExplicitConfirmation(text));
+    const inferredAction = latestProposal ? inferPendingSearchAction(latestProposal) : null;
+    const pendingActionMessage: ChatMessage | null = latestProposal
+      ? { ...latestProposal, action: latestProposal.action ?? inferredAction, action_status: latestProposal.action ? latestProposal.action_status : 'pending' }
+      : null;
+    const confirmsPendingAction = Boolean(pendingActionMessage?.action && isExplicitConfirmation(text));
     const history = [...messages, userMessage]
       .filter((m) => m.content.trim().length > 0)
       .slice(-20)
@@ -235,7 +266,20 @@ export default function Assistant() {
 
       // A clear natural-language confirmation executes the latest pending proposal
       // directly. It must not be sent back to the model as a brand-new request.
-      if (confirmsPendingAction && pendingActionMessage) {
+      if (confirmsPendingAction && pendingActionMessage?.action) {
+        // Some smaller models describe a proposal correctly but omit its JSON action.
+        // Recover only the explicit public-search proposal text, persist it, then run it.
+        if (latestProposal && !latestProposal.action) {
+          const { error: recoverError } = await supabase.from('assistant_messages')
+            .update({ action: pendingActionMessage.action, action_status: 'pending' })
+            .eq('id', latestProposal.id)
+            .eq('workspace_id', workspace.id)
+            .eq('user_id', user.id);
+          if (recoverError) throw recoverError;
+          setMessages((prev) => prev.map((m) => m.id === latestProposal.id
+            ? { ...m, action: pendingActionMessage.action, action_status: 'pending' }
+            : m));
+        }
         toast('Confirmation received. Starting the approved action...');
         await confirmAction(pendingActionMessage, false);
         return;
