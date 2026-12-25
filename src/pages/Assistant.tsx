@@ -273,29 +273,30 @@ export default function Assistant() {
       setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, action_status: 'processing' } : m)));
 
       if (action.type === 'search_public_leads') {
+        const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+        const { count: searchesThisHour, error: usageError } = await supabase.from('ai_usage_logs')
+          .select('id', { count: 'exact', head: true }).eq('workspace_id', workspace.id).eq('task', 'discovery').gte('created_at', hourAgo);
+        if (usageError) throw usageError;
+        if ((searchesThisHour ?? 0) >= 12) throw new Error('Discovery limit reached (12 searches per hour). Please try again later.');
+        const started = Date.now();
         const discovery = await discoverPublicLeads({ city: action.city, country: action.country, category: action.category, targetType: action.target_type, keywords: action.keywords });
+        await supabase.rpc('log_discovery_search', { p_workspace: workspace.id, p_status: 'success', p_latency_ms: Date.now() - started, p_error: '' });
         if (discovery.leads.length === 0) throw new Error(`The public search completed but found no matching named businesses in ${action.city}. Try a broader area or category.`);
-        let added = 0;
-        let duplicates = 0;
-        const foundNames: string[] = [];
-        for (const candidate of discovery.leads) {
-          const { data: existing, error: existingError } = await supabase.from('leads').select('id').eq('workspace_id', workspace.id).ilike('business_name', candidate.business_name).ilike('city', candidate.city).limit(1);
-          if (existingError) throw existingError;
-          if (existing && existing.length > 0) { duplicates += 1; continue; }
-          const { data: inserted, error: insertError } = await supabase.from('leads').insert({
-            workspace_id: workspace.id, ...candidate, quality_score: scoreLead(candidate).score,
-            verification_status: 'unverified', status: 'new',
-          }).select('business_name, category, city, website, phone, email, source_url').single();
-          if (insertError) {
-            if (insertError.code === '23505') { duplicates += 1; continue; }
-            throw insertError;
-          }
-          added += 1;
-          if (inserted) foundNames.push(`${inserted.business_name} (${inserted.category})`);
-        }
-        await logAudit(workspace.id, 'leads.discovered_by_assistant', 'lead', '', { city: action.city, country: action.country, found: discovery.leads.length, added, duplicates, source: discovery.source });
-        const details = foundNames.slice(0, 12).map((name) => `• ${name}`).join('\n');
-        const summary = `\n\nPublic search completed in ${discovery.geocoded}. Found ${discovery.leads.length} real OpenStreetMap records; added ${added} new unverified prospects to Leads; skipped ${duplicates} duplicates.\n${details}${foundNames.length > 12 ? `\n…and ${foundNames.length - 12} more. Open Leads to review them.` : ''}\n\nImportant: public map listings are unverified. Check each business and its service need before outreach.`;
+        const { data: sourceRow, error: sourceError } = await supabase.from('lead_sources').select('id').eq('workspace_id', workspace.id).eq('name', 'OpenStreetMap').maybeSingle();
+        if (sourceError) throw sourceError;
+        const rows = discovery.leads.map((candidate) => ({
+          ...candidate, workspace_id: workspace.id, source_id: sourceRow?.id ?? null, campaign_id: null,
+          quality_score: scoreLead(candidate).score, verification_status: 'unverified', status: 'new',
+        }));
+        const { data: inserted, error: insertError } = await supabase.from('leads')
+          .upsert(rows, { onConflict: 'workspace_id,dedupe_key', ignoreDuplicates: true }).select('id,business_name,category');
+        if (insertError) throw insertError;
+        const added = inserted?.length ?? 0;
+        const duplicates = discovery.leads.length - added;
+        const foundNames = discovery.leads.slice(0, 12).map((lead) => `${lead.business_name} (${lead.category})`);
+        await logAudit(workspace.id, 'leads.discovered_by_assistant', 'lead', null, { city: action.city, country: action.country, found: discovery.leads.length, added, duplicates, source: discovery.source });
+        const details = foundNames.map((name) => `• ${name}`).join('\n');
+        const summary = `\n\nPublic search completed in ${discovery.geocoded}. Found ${discovery.leads.length} real OpenStreetMap records; added ${added} new unverified prospects to Leads; skipped ${duplicates} duplicates.\n${details}${discovery.leads.length > 12 ? `\n…and ${discovery.leads.length - 12} more. Open Leads to review them.` : ''}\n\nImportant: public map listings are unverified and do not prove a business needs a service. Review each prospect and verify its needs before outreach.`;
         const updatedContent = `${message.content}${summary}`;
         const { error: contentError } = await supabase.from('assistant_messages').update({ content: updatedContent }).eq('id', message.id).eq('workspace_id', workspace.id).eq('user_id', user.id);
         if (contentError) throw contentError;
