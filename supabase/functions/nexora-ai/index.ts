@@ -1289,10 +1289,12 @@ async function runAssistantChat(
   });
   if (!outcome.ok) return outcome;
   let action = outcome.value.action;
-  if (action?.type === 'update_lead' || action?.type === 'create_message') {
-    const target = context.leads.find((lead) => lead.id === action?.lead_id);
+  const actionToValidate = action;
+  if (actionToValidate?.type === 'update_lead' || actionToValidate?.type === 'create_message') {
+    const targetId = actionToValidate.lead_id;
+    const target = context.leads.find((lead) => lead.id === targetId);
     if (!target) action = null;
-    else if (action.type === 'create_message' && (
+    else if (actionToValidate.type === 'create_message' && (
       target.opted_out === true || ['converted', 'not_interested', 'archived'].includes(String(target.status))
     )) action = null;
   }
