@@ -19,6 +19,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { supabase, supabaseConfigured } from '../lib/supabase';
 import { initials } from '../lib/format';
+import Assistant from '../pages/Assistant';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -40,6 +41,7 @@ export default function Layout() {
   const [unread, setUnread] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
+  const isAssistantPage = location.pathname.endsWith('/assistant');
 
   const loadUnread = useCallback(async () => {
     if (!workspace) return;
@@ -143,7 +145,10 @@ export default function Layout() {
           </NavLink>
         </header>
         <main className="content">
-          <Outlet />
+          <div hidden={!isAssistantPage}>
+            <Assistant />
+          </div>
+          {isAssistantPage ? null : <Outlet />}
         </main>
       </div>
     </div>
