@@ -1289,22 +1289,31 @@ async function runAssistantChat(
   });
   if (!outcome.ok) return outcome;
   let action = outcome.value.action;
+  let reply = outcome.value.reply;
   const actionToValidate = action;
   if (actionToValidate?.type === 'create_lead') {
     const recentUserText = history.filter((item) => item.role === 'user').slice(-4).map((item) => item.content.toLowerCase()).join(' ');
-    if (!recentUserText.includes(actionToValidate.lead.business_name.toLowerCase())) action = null;
+    if (!recentUserText.includes(actionToValidate.lead.business_name.toLowerCase())) {
+      action = null;
+      reply += '\\n\\nTo avoid creating an invented business record, please provide the exact business name and the details you want saved.';
+    }
   }
   if (actionToValidate?.type === 'update_lead' || actionToValidate?.type === 'create_message') {
     const targetId = actionToValidate.lead_id;
     const target = context.leads.find((lead) => lead.id === targetId);
-    if (!target) action = null;
-    else if (actionToValidate.type === 'create_message' && (
+    if (!target) {
+      action = null;
+      reply += '\\n\\nI could not match that prospect to a lead in the current workspace. Open Leads and select the correct record first.';
+    } else if (actionToValidate.type === 'create_message' && (
       target.opted_out === true || ['converted', 'not_interested', 'archived'].includes(String(target.status))
-    )) action = null;
+    )) {
+      action = null;
+      reply += '\\n\\nI cannot prepare outreach for this lead because it has opted out or is closed.';
+    }
   }
   return {
     ok: true,
-    reply: outcome.value.reply,
+    reply,
     action,
     model: outcome.model,
     promptTokens: outcome.promptTokens,
