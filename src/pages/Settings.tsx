@@ -11,7 +11,7 @@ import { LANGUAGES, type AiUsageLog, type Integration, type Language } from '../
 import { Badge, Field, Notice, PageHeader, Spinner } from '../components/ui';
 
 const PROVIDERS = [
-  { id: 'openrouter', name: 'OpenRouter (AI drafts)', enables: 'AI lead analysis, offers, messages, replies and follow-ups.', requirement: 'Set one or more OpenRouter keys in Supabase Edge Function secrets (OPENROUTER_API_KEY, OPENROUTER_API_KEY_1, …). Requests try the fastest working free models one by one with automatic key fallback. If OpenRouter is busy, a free no-key backup provider is tried. Set POLLINATIONS_ENABLED=false to turn the backup off.', free: true },
+  { id: 'openrouter', name: 'OpenRouter (AI drafts)', enables: 'AI lead analysis, offers, messages, replies and follow-ups.', requirement: 'Requests first try free Kilo Gateway models (no key), then your OpenRouter free models, then a free Pollinations backup (no key). Add one or more OpenRouter keys in Supabase Edge Function secrets (OPENROUTER_API_KEY, OPENROUTER_API_KEY_1, …). Set KILO_ENABLED=false or POLLINATIONS_ENABLED=false to turn a provider off.', free: true },
   { id: 'email', name: 'Email sending', enables: 'Automatic email delivery after approval.', requirement: 'Needs an email provider (SMTP or API) connected server-side. Not configured: use Copy + Open email + Mark as manually sent.', free: false },
   { id: 'whatsapp', name: 'WhatsApp Business', enables: 'Automatic WhatsApp delivery after approval.', requirement: 'Needs WhatsApp Business API access from Meta. Not configured: manual workflow only.', free: false },
   { id: 'instagram', name: 'Instagram messaging', enables: 'Receive client DMs, prepare an AI reply and send it after your approval.', requirement: 'Official Meta Instagram API with Instagram Login. Add Supabase Edge Function secrets: META_INSTAGRAM_ACCESS_TOKEN, META_INSTAGRAM_ACCOUNT_ID, META_INSTAGRAM_VERIFY_TOKEN, META_APP_SECRET. First contact to a client who never messaged you stays manual because Meta API does not allow it.', free: true },
@@ -339,7 +339,7 @@ export default function SettingsPage() {
                 </div>
                 <p className="small">{p.requirement}</p>
                 {isAi && aiStatus?.models?.length ? (
-                  <p className="muted small">Free model order: {aiStatus.models.join(' → ')} → free backup provider (when needed)</p>
+                  <p className="muted small">OpenRouter free model order (tried after Kilo Gateway): {aiStatus.models.join(' → ')} → Pollinations backup (when needed)</p>
                 ) : null}
                 {isAi && aiStatus?.keys ? (
                   <p className="muted small">Connected AI keys: {aiStatus.keys}</p>

@@ -174,7 +174,7 @@ export default function Assistant() {
               <div className="assistant-empty">
                 <div className="empty-icon"><Bot size={22} /></div>
                 <h3>Start a conversation</h3>
-                <p className="muted small">Ask about sales, messages, offers or any general question. Replies come from the configured free AI models. If OpenRouter is busy, a free backup provider is used.</p>
+                <p className="muted small">Ask about sales, messages, offers or any general question. Replies come from free AI models. OpenRouter is used automatically when needed.</p>
                 <div className="chat-suggestions">
                   {SUGGESTIONS.map((s) => (
                     <button key={s} type="button" className="chat-suggestion" onClick={() => setInput(s)}>
