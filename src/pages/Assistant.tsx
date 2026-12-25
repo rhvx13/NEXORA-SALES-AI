@@ -8,6 +8,7 @@ import { formatDateTime } from '../lib/format';
 import { Notice, Spinner } from '../components/ui';
 import { logAudit, logClientActivity, pushNotification } from '../lib/audit';
 import { scoreLead } from '../lib/scoring';
+import { discoverPublicLeads } from '../lib/discovery';
 import { errorMessage, validateLeadInput, validateMessageInput } from '../lib/validation';
 
 type ActionStatus = 'none' | 'pending' | 'processing' | 'completed' | 'dismissed';
@@ -29,12 +30,14 @@ const SUGGESTIONS = [
 ];
 
 function actionTitle(action: AssistantAction): string {
+  if (action.type === 'search_public_leads') return 'Search public businesses';
   if (action.type === 'create_lead') return 'Create a new lead';
   if (action.type === 'update_lead') return 'Update lead information';
   return 'Prepare an outreach draft';
 }
 
 function actionDescription(action: AssistantAction): string {
+  if (action.type === 'search_public_leads') return `${action.city}, ${action.country} · ${action.category === 'all' ? 'All business categories' : action.category} · Public OpenStreetMap search`;
   if (action.type === 'create_lead') {
     return [action.lead.business_name, action.lead.category, action.lead.city, action.lead.country].filter(Boolean).join(' · ');
   }
@@ -269,7 +272,36 @@ export default function Assistant() {
       }
       setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, action_status: 'processing' } : m)));
 
-      if (action.type === 'create_lead') {
+      if (action.type === 'search_public_leads') {
+        const discovery = await discoverPublicLeads({ city: action.city, country: action.country, category: action.category, targetType: action.target_type, keywords: action.keywords });
+        if (discovery.leads.length === 0) throw new Error(`The public search completed but found no matching named businesses in ${action.city}. Try a broader area or category.`);
+        let added = 0;
+        let duplicates = 0;
+        const foundNames: string[] = [];
+        for (const candidate of discovery.leads) {
+          const { data: existing, error: existingError } = await supabase.from('leads').select('id').eq('workspace_id', workspace.id).ilike('business_name', candidate.business_name).ilike('city', candidate.city).limit(1);
+          if (existingError) throw existingError;
+          if (existing && existing.length > 0) { duplicates += 1; continue; }
+          const { data: inserted, error: insertError } = await supabase.from('leads').insert({
+            workspace_id: workspace.id, ...candidate, quality_score: scoreLead(candidate).score,
+            verification_status: 'unverified', status: 'new',
+          }).select('business_name, category, city, website, phone, email, source_url').single();
+          if (insertError) {
+            if (insertError.code === '23505') { duplicates += 1; continue; }
+            throw insertError;
+          }
+          added += 1;
+          if (inserted) foundNames.push(`${inserted.business_name} (${inserted.category})`);
+        }
+        await logAudit(workspace.id, 'leads.discovered_by_assistant', 'lead', '', { city: action.city, country: action.country, found: discovery.leads.length, added, duplicates, source: discovery.source });
+        const details = foundNames.slice(0, 12).map((name) => `• ${name}`).join('\n');
+        const summary = `\n\nPublic search completed in ${discovery.geocoded}. Found ${discovery.leads.length} real OpenStreetMap records; added ${added} new unverified prospects to Leads; skipped ${duplicates} duplicates.\n${details}${foundNames.length > 12 ? `\n…and ${foundNames.length - 12} more. Open Leads to review them.` : ''}\n\nImportant: public map listings are unverified. Check each business and its service need before outreach.`;
+        const updatedContent = `${message.content}${summary}`;
+        const { error: contentError } = await supabase.from('assistant_messages').update({ content: updatedContent }).eq('id', message.id).eq('workspace_id', workspace.id).eq('user_id', user.id);
+        if (contentError) throw contentError;
+        setMessages((prev) => prev.map((m) => m.id === message.id ? { ...m, content: updatedContent } : m));
+        toast(`Search complete: ${added} new prospects added. Review them in Leads.`);
+      } else if (action.type === 'create_lead') {
         const validation = validateLeadInput({ ...action.lead, verification_status: 'unverified' });
         if (!validation.ok) throw new Error(Object.values(validation.errors)[0] || 'Lead details are invalid.');
         const lead = validation.value;
@@ -486,7 +518,7 @@ export default function Assistant() {
                     <div className="card assistant-action">
                       <div className="card-head">
                         <h3>
-                          {m.action.type === 'create_lead' ? <Database size={16} /> : m.action.type === 'update_lead' ? <Pencil size={16} /> : <MessageSquareText size={16} />}
+                          {m.action.type === 'search_public_leads' ? <Sparkles size={16} /> : m.action.type === 'create_lead' ? <Database size={16} /> : m.action.type === 'update_lead' ? <Pencil size={16} /> : <MessageSquareText size={16} />}
                           {' '}{actionTitle(m.action)}
                         </h3>
                         <span className="muted small">
@@ -494,7 +526,9 @@ export default function Assistant() {
                         </span>
                       </div>
                       <p className="muted small">{actionDescription(m.action)}</p>
-                      {m.action.type === 'create_message' ? (
+                      {m.action.type === 'search_public_leads' ? (
+                        <p className="muted small">After confirmation, searches public OpenStreetMap business listings and adds matching results as unverified leads. No one is contacted.</p>
+                      ) : m.action.type === 'create_message' ? (
                         <>
                           {m.action.subject ? <strong>{m.action.subject}</strong> : null}
                           <p className="pre-line" dir="auto">{m.action.body}</p>
