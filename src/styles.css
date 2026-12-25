@@ -3493,3 +3493,61 @@ input:focus, select:focus, textarea:focus { background: #ffffff; }
 .notice { color: #334155; background: #f8fafc; }
 .mobile-top { background: rgba(255,255,255,.94); border-bottom: 1px solid #e2e8f0; color: #172033; }
 .mobile-logo { background: #fff; border-radius: 50%; }
+
+
+/* RUVANTIR SALES AI — white, black and controlled multicolor accents */
+:root {
+  --primary: #2878f0;
+  --primary-soft: rgba(40,120,240,.10);
+  --secondary: #16b8d4;
+  --secondary-soft: rgba(22,184,212,.11);
+  --accent-violet: #8b5cf6;
+  --accent-pink: #ec4899;
+  --accent-green: #10b981;
+  --accent-amber: #f59e0b;
+}
+body {
+  background:
+    radial-gradient(850px 420px at 92% -8%, rgba(22,184,212,.10), transparent 60%),
+    radial-gradient(760px 420px at -8% 18%, rgba(139,92,246,.065), transparent 58%),
+    #f4f7fb;
+}
+.btn-primary, .primary-button, button[type="submit"] {
+  background: linear-gradient(110deg, #2878f0 0%, #16b8d4 58%, #6685f5 100%);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 5px 15px rgba(40,120,240,.18);
+}
+.btn-primary:hover:not(:disabled), .primary-button:hover:not(:disabled),
+button[type="submit"]:hover:not(:disabled) {
+  filter: saturate(1.08) brightness(1.03);
+  box-shadow: 0 7px 19px rgba(40,120,240,.23);
+}
+.nav-item.nav-active {
+  background: linear-gradient(100deg, rgba(40,120,240,.11), rgba(22,184,212,.10));
+  color: #1764c9;
+  box-shadow: inset 3px 0 0 #2878f0;
+}
+a, .text-link { color: #167bc2; }
+a:hover, .text-link:hover { color: #087f9f; }
+.badge-success { color: #087b58; background: #e7f8f1; border-color: #bcebd8; }
+.badge-warning { color: #98600a; background: #fff6df; border-color: #f7df9e; }
+.badge-info { color: #1266b5; background: #e9f5ff; border-color: #c7e4ff; }
+.stat-icon:nth-child(4n+1) { color: #2878f0; background: #eaf2ff; }
+.stat-icon:nth-child(4n+2) { color: #089bb7; background: #e5f9fc; }
+.stat-icon:nth-child(4n+3) { color: #8052df; background: #f1ebff; }
+.stat-icon:nth-child(4n+4) { color: #0b9b70; background: #e6f8f1; }
+.ai-status-card {
+  background: linear-gradient(130deg, #f0f7ff 0%, #ecfbfd 55%, #f5f0ff 100%);
+  border-color: #d8e9f8;
+  color: #172033;
+}
+.ai-status-card :is(h1,h2,h3,p,span) { color: inherit; }
+input:focus, select:focus, textarea:focus {
+  border-color: #16b8d4;
+  box-shadow: 0 0 0 3px rgba(22,184,212,.13);
+}
+.quick-action:hover {
+  border-color: rgba(22,184,212,.42);
+  background: linear-gradient(110deg, #f4f8ff, #f0fcfd);
+}
