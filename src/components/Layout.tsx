@@ -75,7 +75,7 @@ export default function Layout() {
   };
 
   const name = profile?.full_name || profile?.email || 'Account';
-  const logoSrc = `${import.meta.env.BASE_URL}logo.png`;
+  const logoSrc = `${import.meta.env.BASE_URL}logo.svg`;
 
   return (
     <div className="app-shell">
