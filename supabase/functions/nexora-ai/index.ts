@@ -1465,6 +1465,51 @@ Deno.serve(async (req: Request) => {
     return json(403, { error: 'You do not have access to this workspace.', code: 'FORBIDDEN' });
   }
 
+  // Temporary diagnostics: key quotas and single free-model probes (never returns keys).
+  if (action === 'ai_diag') {
+    const keysInfo = [];
+    for (let i = 0; i < OPENROUTER_KEYS.length; i += 1) {
+      try {
+        const r = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${OPENROUTER_KEYS[i]}` } });
+        const b = (await r.json()) as Record<string, unknown>;
+        const d = (b.data ?? {}) as Record<string, unknown>;
+        keysInfo.push({
+          index: i, status: r.status, is_free_tier: d.is_free_tier, limit: d.limit,
+          limit_remaining: d.limit_remaining, usage: d.usage,
+          free_model_daily_requests: d.free_model_daily_requests,
+          error: b.error ?? null, retry_after: r.headers.get('retry-after'),
+        });
+      } catch (err) {
+        keysInfo.push({ index: i, error: String(err) });
+      }
+    }
+    const probes = [];
+    const probeModels = Array.isArray(body.models) ? body.models.map((m) => cleanText(m, 120)).filter(Boolean) : [];
+    const keyIdx = clampInt(body.key_index, 0, Math.max(0, OPENROUTER_KEYS.length - 1));
+    if (probeModels.length > 0 && OPENROUTER_KEYS[keyIdx]) {
+      for (const model of probeModels) {
+        const t = Date.now();
+        try {
+          const r = await fetch(OPENROUTER_URL, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${OPENROUTER_KEYS[keyIdx]}`,
+              'Content-Type': 'application/json',
+              'HTTP-Referer': 'https://rhvx13.github.io/RUVANTIR-SALES-AI/',
+              'X-Title': 'RUVANTIR SALES AI',
+            },
+            body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Reply with OK.' }], max_tokens: 10, temperature: 0 }),
+          });
+          const txt = await r.text();
+          probes.push({ model, status: r.status, ms: Date.now() - t, body: cleanText(txt, 260), retry_after: r.headers.get('retry-after') });
+        } catch (err) {
+          probes.push({ model, ms: Date.now() - t, error: String(err) });
+        }
+      }
+    }
+    return json(200, { ok: true, keys: keysInfo, probes });
+  }
+
   if (action === 'discover_leads') {
     const hourAgo = new Date(Date.now() - 3600_000).toISOString();
     const recent = await countUsage(
