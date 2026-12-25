@@ -42,14 +42,14 @@ function inferPendingSearchAction(message: ChatMessage): AssistantAction | null 
   const content = message.content;
   if (!/(?:سأقترح|أقترح|propose|search proposal)/i.test(content)) return null;
   if (!/(?:ينتظر تأكيد|تأكيدك النهائي|awaiting.{0,30}confirm)/i.test(content)) return null;
-  const match = content.match(/(?:عملاء محتملين في|prospects in)\\s*([^()]+?)\\s*\\(category:\\s*([a-z_]+)/i);
+  const match = content.match(/(?:عملاء محتملين في|prospects in)\s*([^()]+?)\s*\(category:\s*([a-z_]+)/i);
   if (!match) return null;
   const location = match[1].trim().split(/[،,]/).map((part) => part.trim()).filter(Boolean);
   if (location.length < 2) return null;
   const category = match[2].toLowerCase();
   const allowed = ['all', 'food', 'restaurant', 'cafe', 'fast_food', 'bakery', 'bar', 'ice_cream', 'other'];
   if (!allowed.includes(category)) return null;
-  const target = content.match(/target_type:\\s*([^)]+)/i)?.[1]?.trim() || 'Local businesses needing digital services';
+  const target = content.match(/target_type:\s*([^)]+)/i)?.[1]?.trim() || 'Local businesses needing digital services';
   return {
     type: 'search_public_leads',
     city: location[0],
