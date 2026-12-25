@@ -166,11 +166,24 @@ export interface AssistantTurn {
   content: string;
 }
 
+export type AssistantAction =
+  | { type: 'create_lead'; lead: Record<string, string> }
+  | { type: 'update_lead'; lead_id: string; updates: Record<string, string> }
+  | {
+      type: 'create_message';
+      lead_id: string;
+      channel: 'email' | 'whatsapp' | 'instagram' | 'facebook';
+      language: 'en' | 'fr' | 'ar';
+      tone: 'professional' | 'friendly' | 'direct' | 'formal';
+      subject: string;
+      body: string;
+    };
+
 export async function askAssistant(
   workspaceId: string,
   messages: AssistantTurn[],
-): Promise<AiCallResult<{ reply: string }>> {
-  return callAi<{ reply: string }>('assistant_chat', {
+): Promise<AiCallResult<{ reply: string; action?: AssistantAction | null }>> {
+  return callAi<{ reply: string; action?: AssistantAction | null }>('assistant_chat', {
     workspace_id: workspaceId,
     messages,
   });
