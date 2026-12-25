@@ -1158,7 +1158,6 @@ type AssistantAction =
 interface AssistantWorkspaceContext {
   leads: Array<Record<string, unknown>>;
   services: Array<Record<string, unknown>>;
-  pending_messages: Array<Record<string, unknown>>;
 }
 
 const ASSISTANT_SYSTEM = [
@@ -1235,24 +1234,21 @@ function parseAssistantResponse(content: string): { reply: string; action: Assis
 
 async function loadAssistantWorkspaceContext(workspaceId: string, token: string): Promise<AssistantWorkspaceContext> {
   const workspaceFilter = encodeURIComponent(workspaceId);
-  const [leads, services, pending] = await Promise.all([
+  // Keep this compact because the free-provider router caps each system message.
+  // Six recent leads and two services fit within the 2,000-character system-context budget.
+  const [leads, services] = await Promise.all([
     restJson<Array<Record<string, unknown>>>(
-      `leads?select=id,business_name,category,city,country,website,email,phone,instagram_url,verification_status,opted_out,status&workspace_id=eq.${workspaceFilter}&order=updated_at.desc&limit=30`,
+      `leads?select=id,business_name,category,city,country,website,email,instagram_url,verification_status,opted_out,status&workspace_id=eq.${workspaceFilter}&order=updated_at.desc&limit=6`,
       token,
     ),
     restJson<Array<Record<string, unknown>>>(
-      `services?select=id,name,description,default_price,currency,language,tone&workspace_id=eq.${workspaceFilter}&order=created_at.asc&limit=10`,
-      token,
-    ),
-    restJson<Array<Record<string, unknown>>>(
-      `outreach_messages?select=id,lead_id,channel,status,subject,body,created_at&workspace_id=eq.${workspaceFilter}&status=eq.pending_approval&order=created_at.desc&limit=10`,
+      `services?select=id,name,description,language,tone&workspace_id=eq.${workspaceFilter}&order=created_at.asc&limit=2`,
       token,
     ),
   ]);
   return {
     leads: Array.isArray(leads) ? leads : [],
     services: Array.isArray(services) ? services : [],
-    pending_messages: Array.isArray(pending) ? pending : [],
   };
 }
 
