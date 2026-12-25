@@ -45,7 +45,7 @@ RUVANTIR SALES AI is a separate application from RUVANTIR CONNECT. It does not t
 
 ## Security hardening
 
-Migration `0010_security_hardening.sql` and the July 2026 app update add server-enforced protections:
+Migration `0010_security_hardening.sql` (with follow-up fixes `0011` and `0012`) and the December 2026 app update add server-enforced protections:
 
 - **Roles:** viewers are read-only. Owners and admins review messages, manage services, offers, campaigns, prices, automation settings and integrations. Owners alone manage owner membership. Members prepare leads, notes, drafts, follow-ups and responses and can send approved messages. A guard trigger blocks owner-role escalation in `workspace_members`.
 - **Approval integrity:** only owners/admins can change approvals; the reviewer is always the signed-in user. Messages cannot leave draft/pending without an approved approval row. Internal send-lock and approval stamp columns are not writable by clients.
@@ -54,7 +54,7 @@ Migration `0010_security_hardening.sql` and the July 2026 app update add server-
 - **Rate limits and races:** AI requests reserve a slot atomically with `claim_ai_request` (12/minute per user, daily workspace limit, advisory locks); Instagram sending uses an atomic claim (`claim_instagram_send`); webhook deliveries are deduplicated by signed payload plus unique Meta message id; due-follow-up notifications are serialized per workspace.
 - **Web and browser:** PKCE auth flow, strict Content-Security-Policy, safe http/https link rendering, CSV export formula neutralization, 1 MB CSV import cap, prompt-injection instructions for all AI tasks, per-provider prompt trimming.
 - **Supply chain:** GitHub Actions steps are pinned to commit SHAs and dependencies install with `npm ci --ignore-scripts`.
-- **Supabase Auth:** email confirmation is on, minimum password length is 8, leaked-password protection is enabled, refresh-token rotation stays on. New users confirm their email before the first sign-in. If you need instant signup, turn Confirm email off in Supabase Dashboard → Authentication → Providers → Email. Add CAPTCHA in Authentication → Attack Protection for extra brute-force protection.
+- **Supabase Auth:** email confirmation is on, minimum password length is 8, refresh-token rotation stays on. New users confirm their email before the first sign-in. If you need instant signup, turn Confirm email off in Supabase Dashboard → Authentication → Providers → Email. Leaked-password protection (HaveIBeenPwned) needs a Pro plan; enable it after upgrading. Add CAPTCHA in Authentication → Attack Protection for extra brute-force protection.
 
 ## Local development
 
