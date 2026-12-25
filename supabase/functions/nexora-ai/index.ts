@@ -49,6 +49,9 @@ const FREE_MODEL_CANDIDATES = MODEL_CANDIDATES.filter(
   (model) => model === 'openrouter/free' || model.endsWith(':free'),
 );
 const MODEL_LIST = FREE_MODEL_CANDIDATES.length > 0 ? FREE_MODEL_CANDIDATES : DEFAULT_MODELS;
+// OpenRouter accepts at most 3 models in its `models` fallback array.
+const MODEL_GROUPS: string[][] = [];
+for (let i = 0; i < MODEL_LIST.length; i += 3) MODEL_GROUPS.push(MODEL_LIST.slice(i, i + 3));
 const RATE_PER_MIN = Number(Deno.env.get('AI_RATE_LIMIT_PER_MIN') ?? '12');
 const DEFAULT_DAILY_LIMIT = Number(Deno.env.get('AI_DAILY_LIMIT') ?? '60');
 const DISCOVERY_PER_HOUR = Number(Deno.env.get('DISCOVERY_RATE_LIMIT_PER_HOUR') ?? '12');
@@ -505,105 +508,119 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
   if (OPENROUTER_KEYS.length > 0) {
     const offset = keyCursor % OPENROUTER_KEYS.length;
     keyCursor += 1;
-    const orderedKeys = [...OPENROUTER_KEYS.slice(offset), ...OPENROUTER_KEYS.slice(0, offset)];
+    const baseOrderedKeys = [...OPENROUTER_KEYS.slice(offset), ...OPENROUTER_KEYS.slice(0, offset)];
     const phaseDeadline = Math.min(deadline, Date.now() + OPENROUTER_PHASE_MS);
 
-    for (const key of orderedKeys) {
-      if (rejectedKeys.has(key) || limitedKeys.has(key)) continue;
-      const remaining = phaseDeadline - Date.now();
-      if (remaining < 3000) {
-        lastCode = 'AI_TIMEOUT';
-        lastError = 'The AI request ran out of time.';
-        openRouterError = lastError;
-        break;
-      }
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), Math.min(AI_TIMEOUT_MS, remaining));
-      try {
-        // OpenRouter tries the free models in order by itself when `models` is sent.
-        // Only free models are listed, so the request cannot fall back to a paid model.
-        const res = await fetch(OPENROUTER_URL, {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            Authorization: `Bearer ${key}`,
-            'Content-Type': 'application/json',
-            'HTTP-Referer': 'https://rhvx13.github.io/RUVANTIR-SALES-AI/',
-            'X-Title': 'RUVANTIR SALES AI',
-          },
-          body: JSON.stringify({
-            model: MODEL_LIST[0],
-            models: MODEL_LIST,
-            messages: options.messages,
-            temperature: options.temperature,
-            max_tokens: options.maxTokens,
-          }),
-        });
-        const text = await res.text();
-        let body: Record<string, unknown> = {};
-        try {
-          body = JSON.parse(text);
-        } catch {
-          body = {};
-        }
-        lastModel = cleanText(body.model, 160) || MODEL_LIST[0];
-        if (res.status === 401 || res.status === 403) {
-          rejectedKeys.add(key);
-          lastCode = 'AI_AUTH_ERROR';
-          lastError = 'An OpenRouter key was rejected.';
+    groups: for (let gi = 0; gi < MODEL_GROUPS.length; gi += 1) {
+      const group = MODEL_GROUPS[gi];
+      // Rotate the first key for every group so failed attempts spread over all keys.
+      const orderedKeys = gi === 0
+        ? baseOrderedKeys
+        : [...baseOrderedKeys.slice(gi % baseOrderedKeys.length), ...baseOrderedKeys.slice(0, gi % baseOrderedKeys.length)];
+      let anyKeyLeft = false;
+      for (const key of orderedKeys) {
+        if (rejectedKeys.has(key) || limitedKeys.has(key)) continue;
+        anyKeyLeft = true;
+        const remaining = phaseDeadline - Date.now();
+        if (remaining < 3000) {
+          lastCode = 'AI_TIMEOUT';
+          lastError = 'The AI request ran out of time.';
           openRouterError = lastError;
-          continue;
+          break groups;
         }
-        if (!res.ok) {
-          const providerError = readProviderError(body, `OpenRouter returned ${res.status}.`);
-          // Platform 429/402 limits belong to the key. Upstream 429 limits belong to one model;
-          // in that case OpenRouter already tried the other free models in the same request.
-          if ((res.status === 429 && !providerError.upstream) || res.status === 402) {
-            limitedKeys.add(key);
-            lastCode = 'MODEL_BUSY';
-            lastError = providerError.message;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), Math.min(AI_TIMEOUT_MS, remaining));
+        try {
+          // OpenRouter tries the free models in order by itself when `models` is sent.
+          // Only free models are listed, so the request cannot fall back to a paid model.
+          const res = await fetch(OPENROUTER_URL, {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              Authorization: `Bearer ${key}`,
+              'Content-Type': 'application/json',
+              'HTTP-Referer': 'https://rhvx13.github.io/RUVANTIR-SALES-AI/',
+              'X-Title': 'RUVANTIR SALES AI',
+            },
+            body: JSON.stringify({
+              model: group[0],
+              models: group,
+              messages: options.messages,
+              temperature: options.temperature,
+              max_tokens: options.maxTokens,
+            }),
+          });
+          const text = await res.text();
+          let body: Record<string, unknown> = {};
+          try {
+            body = JSON.parse(text);
+          } catch {
+            body = {};
+          }
+          lastModel = cleanText(body.model, 160) || group[0];
+          if (res.status === 401 || res.status === 403) {
+            rejectedKeys.add(key);
+            lastCode = 'AI_AUTH_ERROR';
+            lastError = 'An OpenRouter key was rejected.';
             openRouterError = lastError;
             continue;
           }
-          lastCode = providerError.upstream || res.status === 429 ? 'MODEL_BUSY' : 'MODEL_UNAVAILABLE';
-          lastError = providerError.message;
+          if (!res.ok) {
+            const providerError = readProviderError(body, `OpenRouter returned ${res.status}.`);
+            // Platform 429/402 limits belong to the key. Upstream 429 limits belong to one group
+            // of models; in that case try the next group of free models.
+            if ((res.status === 429 && !providerError.upstream) || res.status === 402) {
+              limitedKeys.add(key);
+              lastCode = 'MODEL_BUSY';
+              lastError = providerError.message;
+              openRouterError = lastError;
+              continue;
+            }
+            lastCode = providerError.upstream || res.status === 429 ? 'MODEL_BUSY' : 'MODEL_UNAVAILABLE';
+            lastError = providerError.message;
+            openRouterError = lastError;
+            lastModel = group[0];
+            break;
+          }
+          if (body.error) {
+            const providerError = readProviderError(body, 'OpenRouter returned an error.');
+            lastCode = providerError.upstream ? 'MODEL_BUSY' : 'MODEL_UNAVAILABLE';
+            lastError = providerError.message;
+            openRouterError = lastError;
+            lastModel = group[0];
+            break;
+          }
+          const choices = body.choices as { message?: { content?: string } }[] | undefined;
+          const content = choices?.[0]?.message?.content ?? '';
+          const value = content ? options.parse(content) : null;
+          if (value === null) {
+            lastCode = 'INVALID_AI_RESPONSE';
+            lastError = 'The AI model returned an invalid response.';
+            openRouterError = lastError;
+            lastModel = group[0];
+            break;
+          }
+          const usage = (body.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number };
+          return {
+            ok: true,
+            value,
+            model: lastModel,
+            promptTokens: Number(usage.prompt_tokens ?? 0) || 0,
+            completionTokens: Number(usage.completion_tokens ?? 0) || 0,
+          };
+        } catch (err) {
+          const isTimeout = err instanceof Error && err.name === 'AbortError';
+          lastCode = isTimeout ? 'AI_TIMEOUT' : 'MODEL_UNAVAILABLE';
+          lastError = isTimeout ? 'The AI model timed out.' : 'Could not reach OpenRouter.';
           openRouterError = lastError;
-          break;
+          if (isTimeout) break groups;
+          break; // go to the next group of models
+        } finally {
+          clearTimeout(timer);
         }
-        if (body.error) {
-          const providerError = readProviderError(body, 'OpenRouter returned an error.');
-          lastCode = providerError.upstream ? 'MODEL_BUSY' : 'MODEL_UNAVAILABLE';
-          lastError = providerError.message;
-          openRouterError = lastError;
-          break;
-        }
-        const choices = body.choices as { message?: { content?: string } }[] | undefined;
-        const content = choices?.[0]?.message?.content ?? '';
-        const value = content ? options.parse(content) : null;
-        if (value === null) {
-          lastCode = 'INVALID_AI_RESPONSE';
-          lastError = 'The AI model returned an invalid response.';
-          openRouterError = lastError;
-          break;
-        }
-        const usage = (body.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number };
-        return {
-          ok: true,
-          value,
-          model: lastModel,
-          promptTokens: Number(usage.prompt_tokens ?? 0) || 0,
-          completionTokens: Number(usage.completion_tokens ?? 0) || 0,
-        };
-      } catch (err) {
-        const isTimeout = err instanceof Error && err.name === 'AbortError';
-        lastCode = isTimeout ? 'AI_TIMEOUT' : 'MODEL_UNAVAILABLE';
-        lastError = isTimeout ? 'The AI model timed out.' : 'Could not reach OpenRouter.';
-        openRouterError = lastError;
-        if (isTimeout) break;
-        continue;
-      } finally {
-        clearTimeout(timer);
       }
+      // Every key was rejected or rate-limited: more model groups cannot help.
+      if (!anyKeyLeft) break groups;
     }
   }
 
@@ -634,7 +651,9 @@ async function completeFreeChat<T>(options: FreeChatOptions<T>): Promise<FreeCha
         if (!res.ok) {
           const providerError = readProviderError(body, `Backup provider returned ${res.status}.`);
           lastCode = res.status === 429 || res.status === 402 ? 'MODEL_BUSY' : 'MODEL_UNAVAILABLE';
-          lastError = providerError.message;
+          lastError = res.status === 429 || res.status === 402
+            ? 'The backup provider is busy (free limit).'
+            : providerError.message;
           backupError = lastError;
         } else if (body.error) {
           const providerError = readProviderError(body, 'Backup provider returned an error.');
