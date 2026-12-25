@@ -52,7 +52,7 @@ export interface OsmElement {
   tags?: Record<string, string>;
 }
 
-const MAX_RESULTS = 40;
+const MAX_RESULTS = 60;
 
 export const OVERPASS_ENDPOINTS = [
   'https://overpass.openstreetmap.fr/api/interpreter',
@@ -61,6 +61,14 @@ export const OVERPASS_ENDPOINTS = [
 ];
 
 export const CATEGORY_QUERIES: Record<string, string[]> = {
+  all: [
+    '["amenity"~"^(restaurant|cafe|fast_food|bar|pub|ice_cream|bank|clinic|dentist|doctors|pharmacy|school|language_school|kindergarten|hospital|美容|car_repair|car_wash|fuel|post_office|place_of_worship|community_centre|gym|spa|hotel|hostel|travel_agent)$"]',
+    '["shop"]',
+    '["office"]',
+    '["craft"]',
+    '["tourism"~"^(hotel|guest_house|hostel|attraction|museum|gallery|information)$"]',
+    '["leisure"~"^(fitness_centre|sports_centre|beauty|spa|park)$"]',
+  ],
   restaurant: ['["amenity"="restaurant"]'],
   cafe: ['["amenity"="cafe"]'],
   fast_food: ['["amenity"="fast_food"]'],
@@ -107,6 +115,10 @@ function osmCategory(tags: Record<string, string>): string {
   if (shop === 'confectionery') return 'Confectionery';
   if (amenity) return amenity.replace(/_/g, ' ');
   if (shop) return shop.replace(/_/g, ' ');
+  if (tags.office) return `${tags.office.replace(/_/g, ' ')} office`;
+  if (tags.craft) return `${tags.craft.replace(/_/g, ' ')} service`;
+  if (tags.tourism) return tags.tourism.replace(/_/g, ' ');
+  if (tags.leisure) return tags.leisure.replace(/_/g, ' ');
   return 'Local business';
 }
 
@@ -319,7 +331,7 @@ export function mapOsmElements(
 
     leads.push({
       business_name: name,
-      category: cleanText(tags.amenity || tags.shop || input.category || 'Local business', 100),
+      category: cleanText(tags.amenity || tags.shop || tags.office || tags.craft || tags.tourism || tags.leisure || input.category || 'Local business', 100),
       country: resolvedCountry,
       city: resolvedCity,
       target_type: input.targetType,
