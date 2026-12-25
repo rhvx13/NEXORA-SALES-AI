@@ -167,6 +167,7 @@ export interface AssistantTurn {
 }
 
 export type AssistantAction =
+  | { type: 'search_public_leads'; city: string; country: string; category: string; keywords: string; target_type: string }
   | { type: 'create_lead'; lead: Record<string, string> }
   | { type: 'update_lead'; lead_id: string; updates: Record<string, string> }
   | {
