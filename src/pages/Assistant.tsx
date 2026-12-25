@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { supabase } from '../lib/supabase';
 import { askAssistant, type AssistantAction } from '../lib/ai';
-import { formatDateTime } from '../lib/format';
+import { formatDateTime, initials } from '../lib/format';
 import { Notice, Spinner } from '../components/ui';
 import { logAudit, logClientActivity, pushNotification } from '../lib/audit';
 import { scoreLead } from '../lib/scoring';
@@ -12,6 +12,89 @@ import { discoverPublicLeads } from '../lib/discovery';
 import { errorMessage, validateLeadInput, validateMessageInput } from '../lib/validation';
 
 type ActionStatus = 'none' | 'pending' | 'processing' | 'completed' | 'dismissed';
+
+
+function renderInlineMarkdown(value: string): React.ReactNode[] {
+  const tokenPattern = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g;
+  return value.split(tokenPattern).filter(Boolean).map((token, index) => {
+    if (token.startsWith('**') && token.endsWith('**')) return <strong key={index}>{token.slice(2, -2)}</strong>;
+    if (token.startsWith('*') && token.endsWith('*')) return <em key={index}>{token.slice(1, -1)}</em>;
+    if (token.startsWith('`') && token.endsWith('`')) return <code key={index}>{token.slice(1, -1)}</code>;
+    const link = token.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    if (link) return <a key={index} href={link[2]} target="_blank" rel="noreferrer">{link[1]}</a>;
+    return <span key={index}>{token}</span>;
+  });
+}
+
+function AssistantFormattedContent({ content }: { content: string }) {
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const blocks: React.ReactNode[] = [];
+  let paragraph: string[] = [];
+  let list: string[] = [];
+  let code: string[] = [];
+  let inCode = false;
+  let codeLanguage = '';
+
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    blocks.push(<p key={`p-${blocks.length}`}>{paragraph.map((line, i) => <span key={i}>{i > 0 ? <br /> : null}{renderInlineMarkdown(line)}</span>)}</p>);
+    paragraph = [];
+  };
+  const flushList = () => {
+    if (!list.length) return;
+    blocks.push(<ul key={`ul-${blocks.length}`}>{list.map((item, i) => <li key={i}>{renderInlineMarkdown(item)}</li>)}</ul>);
+    list = [];
+  };
+
+  for (const line of lines) {
+    if (line.trim().startsWith('```')) {
+      if (inCode) {
+        blocks.push(<pre key={`code-${blocks.length}`} data-language={codeLanguage}><code>{code.join('\n')}</code></pre>);
+        code = [];
+        codeLanguage = '';
+        inCode = false;
+      } else {
+        flushParagraph();
+        flushList();
+        inCode = true;
+        codeLanguage = line.trim().slice(3).trim();
+      }
+      continue;
+    }
+    if (inCode) {
+      code.push(line);
+      continue;
+    }
+    const bullet = line.match(/^\s*(?:[-*•])\s+(.+)$/);
+    const numbered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (bullet || numbered) {
+      flushParagraph();
+      list.push((bullet || numbered)?.[1] ?? line);
+      continue;
+    }
+    if (!line.trim()) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+    flushList();
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    if (heading) {
+      flushParagraph();
+      const text = renderInlineMarkdown(heading[2]);
+      const key = `h-${blocks.length}`;
+      if (heading[1].length === 1) blocks.push(<h3 key={key}>{text}</h3>);
+      else if (heading[1].length === 2) blocks.push(<h4 key={key}>{text}</h4>);
+      else blocks.push(<strong className="assistant-rich-subheading" key={key}>{text}</strong>);
+      continue;
+    }
+    paragraph.push(line);
+  }
+  if (inCode) blocks.push(<pre key={`code-${blocks.length}`} data-language={codeLanguage}><code>{code.join('\n')}</code></pre>);
+  flushParagraph();
+  flushList();
+  return <div className="assistant-rich-content" dir="auto">{blocks}</div>;
+}
 
 interface ChatMessage {
   id: string;
@@ -451,11 +534,11 @@ export default function Assistant() {
           <div className="assistant-brand-icon"><Bot size={21} /></div>
           <div>
             <h1>RUVANTIR AI</h1>
-            <p>Your sales workspace assistant</p>
+            <p>AI assistant for your business</p>
           </div>
         </div>
         <div className="assistant-top-actions">
-          <span className="assistant-context-pill"><span className="assistant-status-dot" /> Workspace context</span>
+          <span className="assistant-context-pill"><span className="assistant-status-dot" /> Workspace-aware</span>
           {messages.length > 0 ? (
             <button type="button" className="assistant-clear-btn" onClick={() => void clearChat()}>
               <Trash2 size={15} /> <span>Clear chat</span>
@@ -479,9 +562,9 @@ export default function Assistant() {
             {messages.length === 0 && !sending ? (
               <div className="assistant-welcome">
                 <div className="assistant-welcome-icon"><Sparkles size={25} /></div>
-                <span className="assistant-eyebrow">YOUR SALES COPILOT</span>
-                <h2>What can we work on?</h2>
-                <p>Ask about your leads, explore a sales idea, or prepare a message for review.</p>
+                <span className="assistant-eyebrow">RUVANTIR AI</span>
+                <h2>What can I help you with?</h2>
+                <p>Ask anything about your sales workflow, find new prospects, or turn an idea into a clear next step.</p>
                 <div className="assistant-prompt-grid">
                   {SUGGESTIONS.map((s) => (
                     <button key={s} type="button" className="assistant-prompt-card" onClick={() => setInput(s)}>
@@ -495,7 +578,7 @@ export default function Assistant() {
             {messages.map((m) => (
               <article key={m.id} className={`assistant-message-row assistant-message-row-${m.role}`}>
                 <div className={`assistant-message-avatar assistant-message-avatar-${m.role}`}>
-                  {m.role === 'assistant' ? <Bot size={17} /> : 'Y'}
+                  {m.role === 'assistant' ? <Bot size={17} /> : initials(user?.email || 'You')}
                 </div>
                 <div className="assistant-message-main">
                   <div className="assistant-message-heading">
@@ -503,7 +586,7 @@ export default function Assistant() {
                     {m.model ? <span>{m.model}</span> : null}
                     <time>{formatDateTime(m.created_at)}</time>
                   </div>
-                  <div dir="auto" className="assistant-message-content">{m.content}</div>
+                  <div dir="auto" className="assistant-message-content">{m.role === 'assistant' ? <AssistantFormattedContent content={m.content} /> : m.content}</div>
                   <div className="assistant-message-tools">
                     <button type="button" className="chat-tool-btn" aria-label="Copy message" title="Copy message" onClick={() => void copyMessage(m.content)}>
                       <Copy size={14} />
@@ -590,12 +673,12 @@ export default function Assistant() {
             <textarea
               id="assistant-input"
               aria-label="Message RUVANTIR AI"
-              rows={2}
+              rows={1}
               dir="auto"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={onComposerKeyDown}
-              placeholder="Message RUVANTIR AI…"
+              placeholder="Message RUVANTIR AI"
               disabled={sending || loading}
               maxLength={4000}
             />
@@ -605,7 +688,7 @@ export default function Assistant() {
           </form>
           <div className="assistant-composer-caption">
             <span>Enter to send · Shift + Enter for a new line</span>
-            <span>AI can make mistakes. Review suggestions before confirming.</span>
+            <span>RUVANTIR AI can make mistakes. Verify important information.</span>
           </div>
         </div>
       </section>
