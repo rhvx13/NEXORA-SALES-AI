@@ -1246,10 +1246,26 @@ async function loadAssistantWorkspaceContext(workspaceId: string, token: string)
       token,
     ),
   ]);
-  return {
-    leads: Array.isArray(leads) ? leads : [],
-    services: Array.isArray(services) ? services : [],
-  };
+  const compactLeads = (Array.isArray(leads) ? leads : []).slice(0, 4).map((lead) => ({
+    id: cleanText(lead.id, 36),
+    business_name: cleanText(lead.business_name, 70),
+    category: cleanText(lead.category, 40),
+    city: cleanText(lead.city, 30),
+    country: cleanText(lead.country, 30),
+    website: cleanText(lead.website, 80),
+    email: cleanText(lead.email, 80),
+    verification_status: cleanText(lead.verification_status, 15),
+    opted_out: lead.opted_out === true,
+    status: cleanText(lead.status, 20),
+  }));
+  const compactServices = (Array.isArray(services) ? services : []).slice(0, 1).map((service) => ({
+    id: cleanText(service.id, 36),
+    name: cleanText(service.name, 50),
+    description: cleanText(service.description, 100),
+    language: cleanText(service.language, 3),
+    tone: cleanText(service.tone, 20),
+  }));
+  return { leads: compactLeads, services: compactServices };
 }
 
 interface AssistantOutcome {
