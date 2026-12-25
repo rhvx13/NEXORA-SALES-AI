@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { NavLink, useLocation, useNavigate, useOutlet } from 'react-router-dom';
 import {
   LayoutDashboard,
   Bot,
@@ -19,7 +19,6 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { supabase, supabaseConfigured } from '../lib/supabase';
 import { initials } from '../lib/format';
-import Assistant from '../pages/Assistant';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -41,7 +40,12 @@ export default function Layout() {
   const [unread, setUnread] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
-  const isAssistantPage = location.pathname.endsWith('/assistant');
+  const outlet = useOutlet();
+  const activeRouteKey = `${location.pathname}${location.search}`;
+  const routeCache = useRef(new Map<string, React.ReactNode>());
+  if (outlet && !routeCache.current.has(activeRouteKey)) {
+    routeCache.current.set(activeRouteKey, outlet);
+  }
 
   const loadUnread = useCallback(async () => {
     if (!workspace) return;
@@ -145,10 +149,11 @@ export default function Layout() {
           </NavLink>
         </header>
         <main className="content">
-          <div hidden={!isAssistantPage}>
-            <Assistant />
-          </div>
-          {isAssistantPage ? null : <Outlet />}
+          {Array.from(routeCache.current.entries()).map(([key, element]) => (
+            <div key={key} hidden={key !== activeRouteKey}>
+              {element}
+            </div>
+          ))}
         </main>
       </div>
     </div>
